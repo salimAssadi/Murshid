@@ -300,6 +300,36 @@ LiteLLM Proxy حسب [التوثيق](https://docs.litellm.ai/docs/providers/lit
 
 ---
 
+## الواجهة (Next.js)
+
+الفرونت في `frontend/` مبني على `next-shadcn-dashboard-starter`. ديموهات القالب المتبقية (`product`, `users`, `chat`, `overview`, `settings`) بقيت كما هي.
+
+مسار البيانات يتبع نمط القالب:
+
+```
+المتصفح → service.ts → /api/<feature> → data.ts → FastAPI
+```
+
+- `proxy.ts` فحص متفائل لوجود كوكي الجلسة فقط
+- `lib/dal.ts` يتحقق من التوكن عبر `GET /auth/me`
+- JWT يبقى في كوكي `httpOnly` ولا يصل إلى JavaScript المتصفح
+- صفحات Murshid: `/auth/sign-in`, `/dashboard/workspaces`, `/dashboard/documents`, `/dashboard/copilot`, `/dashboard/settings/models`
+
+```powershell
+# Terminal 1 — API
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+
+# Terminal 2 — UI
+cd frontend
+copy .env.example .env.local
+npm install
+npm run dev
+```
+
+افتح `http://localhost:3000`. `BACKEND_URL` في `frontend/.env.local` يشير إلى FastAPI.
+
+---
+
 ## الاختبارات
 
 ```powershell
