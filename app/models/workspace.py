@@ -11,8 +11,10 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
 if TYPE_CHECKING:
+    from app.models.conversation import Conversation
     from app.models.document import Document
     from app.models.user import User
+    from app.models.workspace_llm_settings import WorkspaceLlmSettings
     from app.models.workspace_member import WorkspaceMember
 
 
@@ -35,4 +37,13 @@ class Workspace(Base):
     documents: Mapped[list[Document]] = relationship(
         back_populates="workspace",
         cascade="all, delete-orphan",
+    )
+    conversations: Mapped[list[Conversation]] = relationship(
+        back_populates="workspace",
+        cascade="all, delete-orphan",
+    )
+    llm_settings: Mapped[WorkspaceLlmSettings | None] = relationship(
+        back_populates="workspace",
+        cascade="all, delete-orphan",
+        uselist=False,
     )

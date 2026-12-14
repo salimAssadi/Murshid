@@ -13,6 +13,7 @@ from app.repositories.document_repository import DocumentRepository
 from app.repositories.workspace_repository import WorkspaceRepository
 from app.schemas.document import DocumentResponse
 from app.services.chunking_service import ChunkingService
+from app.services.embedding_service import EmbeddingService
 from app.services.extraction_service import ExtractionService
 from app.services.storage_service import StorageService
 
@@ -153,6 +154,11 @@ class DocumentService:
                 document_id=document.id,
                 workspace_id=document.workspace_id,
                 chunks=chunks,
+            )
+            # Phase 3: embed chunks so RAG can retrieve them
+            EmbeddingService(self.db).embed_document_chunks(
+                document.id,
+                workspace_id=document.workspace_id,
             )
             self.documents.mark_status(document, DocumentStatus.READY, error_message=None)
             self.db.commit()

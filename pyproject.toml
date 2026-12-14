@@ -17,6 +17,8 @@ dependencies = [
     "email-validator>=2.2.0",
     "pypdf>=5.0.0",
     "python-multipart>=0.0.12",
+    "litellm>=1.55.0",
+    "pgvector>=0.3.6",
 ]
 
 [project.optional-dependencies]

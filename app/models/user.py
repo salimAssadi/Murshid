@@ -11,6 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
 if TYPE_CHECKING:
+    from app.models.conversation import Conversation
     from app.models.document import Document
     from app.models.workspace import Workspace
     from app.models.workspace_member import WorkspaceMember
@@ -39,4 +40,7 @@ class User(Base):
     )
     uploaded_documents: Mapped[list[Document]] = relationship(
         back_populates="uploader",
+    )
+    conversations: Mapped[list[Conversation]] = relationship(
+        back_populates="user",
     )

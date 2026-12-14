@@ -1,19 +1,11 @@
 """Phase 2 document ingestion tests."""
 
-import os
-import tempfile
 from pathlib import Path
 from uuid import uuid4
 
-_upload_dir = tempfile.mkdtemp(prefix="murshid-uploads-")
-os.environ["UPLOAD_DIR"] = _upload_dir
-
-from app.core.config import get_settings
-
-get_settings.cache_clear()
-
 from fastapi.testclient import TestClient
 
+from app.core.config import get_settings
 from app.main import app
 
 client = TestClient(app)
@@ -73,7 +65,7 @@ def test_upload_list_and_isolation() -> None:
     )
     assert detail.status_code == 200
     assert detail.json()["filename"] == "policy.txt"
-    assert any(Path(_upload_dir).rglob("*policy.txt"))
+    assert any(Path(get_settings().upload_dir).rglob("*policy.txt"))
 
 
 def test_reject_unsupported_extension() -> None:

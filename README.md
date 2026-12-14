@@ -2,8 +2,8 @@
 
 Enterprise Knowledge Copilot — منتج تعليمي + محفظة مهنية، يُبنى على مراحل.
 
-**المرحلة الحالية: 2 — Document Ingestion**  
-**بيئة التشغيل الأساسية: Docker** (Python 3.12 داخل الحاوية + PostgreSQL 16)
+**المرحلة الحالية: 3 — Basic RAG Chat**  
+**التطوير اليومي: محلي** (venv + uvicorn) · **وقت الإطلاق: Docker Compose**
 
 توثيق كل المراحل وشرح المنجز منها: [`PHASES.md`](./PHASES.md)
 
@@ -32,24 +32,42 @@ Enterprise Knowledge Copilot — منتج تعليمي + محفظة مهنية،
 - عزل المستندات حسب العضوية
 - Migration: `0003_phase2`
 
+### المرحلة 3
+- Embeddings عبر LiteLLM + تخزين `Vector(1536)` (pgvector)
+- محادثات RAG مع citations معزولة بـ workspace
+- بوابة واحدة: `LLMClient` — و`LLM_MOCK_MODE` للاختبار دون مزوّد
+- Migration: `0004_phase3`
+
 ---
 
-## التشغيل السريع (Docker — الموصى به)
+## التشغيل اليومي (محلي — الموصى به أثناء التعلّم)
 
 ```powershell
-docker compose up --build
+# 1) Postgres + pgvector فقط (خفيف — بدون إعادة بناء صورة API)
+docker compose up -d db
+
+# 2) بيئة Python
+.\.venv\Scripts\activate
+pip install -r requirements.txt
+
+# 3) ترحيل + تشغيل API من الجهاز
+alembic upgrade head
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 ثم افتح:
 
 - Health: http://127.0.0.1:8000/health
-- Swagger docs: http://127.0.0.1:8000/docs
+- Swagger: http://127.0.0.1:8000/docs
 
-### ماذا يحدث عند الإقلاع؟
+> لماذا نبقي `db` في Docker؟ ليكون Postgres+pgvector جاهزًا بنفس بيانات التعلّم دون صراع مع تثبيتات Postgres المحلية.  
+> صورة **api** لا نعيد بناءها يوميًا — هذا كان مصدر الإزعاج.
 
-1. حاوية Postgres تصبح healthy
-2. حاوية API تنفّذ `alembic upgrade head`
-3. Uvicorn يعمل مع `--reload` (تعديل الملفات المحلية ينعكس مباشرة)
+### وقت الإطلاق (Docker كامل)
+
+```powershell
+docker compose up --build
+```
 
 ---
 
@@ -57,22 +75,21 @@ docker compose up --build
 
 | الخدمة | المنفذ على Windows | ملاحظات |
 |--------|---------------------|---------|
-| API | `8000` | http://127.0.0.1:8000 |
-| Postgres (Docker) | `5433` | حتى لا يتعارض مع Postgres المحلي على `5432` |
+| API (محلي أو Docker) | `8000` | http://127.0.0.1:8000 |
+| Postgres (حاوية db) | `5433` | حتى لا يتعارض مع Postgres المحلي على `5432` |
 
 ---
 
-## أوامر Docker المفيدة
+## أوامر Docker المفيدة (للتطوير الخفيف / الإطلاق)
 
 ```powershell
-docker compose up --build          # تشغيل مع إعادة البناء
-docker compose up -d               # تشغيل في الخلفية
-docker compose ps                  # حالة الحاويات
-docker compose logs -f api         # سجلات الـ API
-docker compose logs -f db          # سجلات قاعدة البيانات
-docker compose exec api python -V  # نسخة Python داخل الحاوية
-docker compose down                # إيقاف وإزالة الحاويات
-docker compose down -v             # إيقاف + حذف volume البيانات (حذر!)
+docker compose up -d db            # قاعدة البيانات فقط (يوميًا)
+docker compose up --build          # إطلاق كامل (API + DB)
+docker compose ps
+docker compose logs -f db
+docker compose stop api            # أوقف حاوية API إن شغّلت محليًا
+docker compose down                # إيقاف الحاويات
+docker compose down -v             # إيقاف + حذف volume (حذر!)
 ```
 
 ---
@@ -85,6 +102,9 @@ docker compose down -v             # إيقاف + حذف volume البيانات
 
 - `0001_baseline` → users + workspaces  
 - `0002_phase1` → workspace_members + users.is_active  
+- `0003_phase2` → documents + document_chunks  
+- `0004_phase3` → pgvector embeddings + conversations/messages  
+
 
 ### أوامر الميقريشن داخل Docker (الموصى به)
 
@@ -163,6 +183,14 @@ SELECT * FROM users;
 | GET | `/workspaces/{id}/documents/{doc_id}` | عضو |
 | POST | `/workspaces/{id}/documents/{doc_id}/reprocess` | manager+ |
 | DELETE | `/workspaces/{id}/documents/{doc_id}` | uploader أو admin |
+| POST | `/workspaces/{id}/conversations` | عضو |
+| GET | `/workspaces/{id}/conversations` | عضو |
+| GET | `/workspaces/{id}/conversations/{cid}/messages` | عضو |
+| POST | `/workspaces/{id}/conversations/{cid}/messages` | عضو (ask + citations) |
+| GET | `/llm/providers` | نعم |
+| GET | `/llm/models` | نعم |
+| GET | `/workspaces/{id}/llm-settings` | عضو |
+| PATCH | `/workspaces/{id}/llm-settings` | admin |
 
 ### تجربة سريعة للـ Auth
 
@@ -211,61 +239,76 @@ alembic.ini
 
 ## متغيرات البيئة المهمة (`.env`)
 
-```env
-APP_NAME=Murshid
-APP_ENV=docker
-DEBUG=true
+انسخ من المثال ثم عدّل:
 
-# من جهاز Windows إلى Postgres داخل Docker
+```powershell
+Copy-Item .env.example .env
+```
+
+أساسيات التطوير المحلي:
+
+```env
+APP_ENV=local
 DATABASE_URL=postgresql+psycopg://murshid:murshid@localhost:5433/murshid
-
-JWT_SECRET=change-me-to-a-long-random-string
-JWT_ALGORITHM=HS256
-JWT_EXPIRE_MINUTES=1440
+UPLOAD_DIR=./data/uploads
+LLM_MOCK_MODE=true
+LLM_MODEL=openai/gpt-4o-mini
+EMBEDDING_MODEL=openai/text-embedding-3-small
 ```
 
-داخل حاوية `api`، Compose يستبدل `DATABASE_URL` تلقائيًا إلى:
+---
 
-```env
-DATABASE_URL=postgresql+psycopg://murshid:murshid@db:5432/murshid
+## إعدادات الـ LLM (احترافيًا)
+
+**مبدأ:** التفضيلات قابلة للتبديل من DB لكل Workspace. المفاتيح تُفضَّل في `.env`؛ ويمكن override لكل مساحة لـ OpenAI-compatible / Proxy (لا تُعاد في استجابة API — فقط `has_api_key`).
+
+| الطبقة | ماذا تحتوي |
+|--------|------------|
+| `.env` | مفاتيح + `*_API_BASE` + افتراضيات |
+| `workspace_llm_settings` | model / top_k / `api_base` / optional `api_key` |
+| `LlmConfigService` | يدمج DB ← env |
+| `LLMClient` | يمرّر `api_base` + `api_key` إلى LiteLLM |
+
+```http
+GET  /llm/providers
+GET  /llm/models                 # ?kind=chat|embedding
+GET  /workspaces/{id}/llm-settings
+PATCH /workspaces/{id}/llm-settings   # admin
 ```
 
-(لأن اسم المضيف داخل شبكة Docker هو `db`)
+OpenAI-compatible (vLLM / LocalAI / …) حسب [التوثيق](https://docs.litellm.ai/docs/providers/openai_compatible):
+
+```json
+{
+  "llm_model": "openai/mistral",
+  "api_base": "http://127.0.0.1:8001/v1",
+  "api_key": "sk-local-or-dummy"
+}
+```
+
+LiteLLM Proxy حسب [التوثيق](https://docs.litellm.ai/docs/providers/litellm_proxy):
+
+```json
+{
+  "llm_model": "litellm_proxy/your-model-name",
+  "api_base": "http://127.0.0.1:4000",
+  "api_key": "sk-proxy-key"
+}
+```
+
+`LLM_MOCK_MODE=true` للتطوير بدون فاتورة.
 
 ---
 
 ## الاختبارات
-
-من الجهاز (venv المحلي) — إن كان مضبوطًا على نفس قاعدة البيانات:
 
 ```powershell
 .\.venv\Scripts\activate
 pytest -q
 ```
 
-أو داخل Docker:
-
-```powershell
-docker compose exec api pytest -q
-```
-
 ---
 
-## تشغيل محلي بدون Docker (اختياري / احتياطي)
-
-إذا احتجت الرجوع للتطوير على Python المحلي + Postgres المحلي:
-
-```powershell
-.\.venv\Scripts\activate
-pip install -r requirements.txt
-# عدّل DATABASE_URL في .env ليشير إلى Postgres المحلي
-alembic upgrade head
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-```
-
-المسار الأساسي للمشروع الآن هو **Docker**.
-
----
 
 ## خارطة المراحل
 
@@ -273,8 +316,8 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 |--------:|---------|
 | 0 | الهيكل + Alembic baseline |
 | 1 | Auth + Workspaces + RBAC |
-| 2 | Document ingestion (أنت هنا) |
-| 3 | Basic RAG chat |
+| 2 | Document ingestion |
+| 3 | Basic RAG chat (أنت هنا ✅) |
 | 4 | Advanced RAG (hybrid + rerank + refusal) |
 | 5 | Agents + MCP |
 | 6 | Evals + cost + observability |
@@ -288,4 +331,6 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 2. راجع كل migration مولَّد بـ `--autogenerate` قبل تطبيقه  
 3. الأسرار في `.env` فقط (لا تُرفع إلى Git)  
 4. Routes رفيعة — المنطق في Services — SQL في Repositories  
-5. عزل بيانات الـ Workspace إلزامي قبل أي RAG لاحقًا  
+5. عزل بيانات الـ Workspace إلزامي في كل مسار RAG  
+6. استدعاءات الـ LLM عبر `LLMClient` (LiteLLM) فقط — لا SDK مزوّد في الـ routes  
+

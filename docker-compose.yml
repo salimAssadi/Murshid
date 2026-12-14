@@ -1,6 +1,7 @@
 services:
   db:
-    image: postgres:16-alpine
+    # pgvector-enabled Postgres for Phase 3 embeddings
+    image: pgvector/pgvector:pg16
     container_name: murshid-db
     environment:
       POSTGRES_USER: murshid

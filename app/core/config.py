@@ -1,8 +1,8 @@
 """
-Application settings.
+Application settings from environment / .env.
 
-Think of this as Laravel's config/ + .env combined into one typed object.
-Every secret and environment-specific value lives here — never hardcode them.
+Typed defaults for the process. Workspace-selectable LLM preferences live in DB
+and are resolved by LlmConfigService (secrets never go in the database).
 """
 
 from functools import lru_cache
@@ -35,10 +35,31 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 60 * 24  # 24 hours for local learning
 
     # Phase 2 — document ingestion
-    upload_dir: str = "/data/uploads"
+    # Local default; Docker Compose overrides to /data/uploads
+    upload_dir: str = "./data/uploads"
     max_upload_bytes: int = 10 * 1024 * 1024  # 10 MB
     chunk_size: int = 800
     chunk_overlap: int = 100
+
+    # Phase 3 — LiteLLM / RAG
+    # Model strings use provider prefix: openai/..., litellm_proxy/..., etc.
+    # OpenAI-compatible: openai/<model> + OPENAI_API_BASE (or workspace api_base)
+    # LiteLLM Proxy: litellm_proxy/<name> + LITELLM_PROXY_API_BASE/KEY
+    openai_api_key: str | None = None
+    openai_api_base: str | None = None
+    anthropic_api_key: str | None = None
+    gemini_api_key: str | None = None
+    groq_api_key: str | None = None
+    cohere_api_key: str | None = None
+    litellm_proxy_api_key: str | None = None
+    litellm_proxy_api_base: str | None = None
+    ollama_api_base: str | None = None
+    llm_model: str = "openai/gpt-4o-mini"
+    embedding_model: str = "openai/text-embedding-3-small"
+    embedding_dimensions: int = 1536
+    rag_top_k: int = 5
+    # When true: deterministic fake embeddings/answers (for tests / offline)
+    llm_mock_mode: bool = False
 
 
 @lru_cache

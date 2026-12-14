@@ -9,7 +9,7 @@
 **المنتج:** Murshid — مساعد معرفة مؤسسي (Knowledge Copilot) + وكلاء عمليات لاحقًا.  
 **الستاك الأساسي:** Python + FastAPI + PostgreSQL (+ pgvector لاحقًا) + Alembic + Docker  
 **خلفية المتعلّم المعتمدة في الشرح:** Backend قوي بـ PHP (Laravel-like) + خبرة RAG سابقة  
-**المرحلة الحالية:** `2` ✅ — التالية: `3`
+**المرحلة الحالية:** `3` ✅ — التالية: `4`
 
 ---
 
@@ -33,7 +33,7 @@
 | 0 | الهيكل + Alembic | ✅ مكتملة | خدمة حقيقية قابلة للتشغيل |
 | 1 | Auth + Workspaces + RBAC | ✅ مكتملة | هوية + عزل + صلاحيات |
 | 2 | Document Ingestion | ✅ مكتملة | معرفة الشركة داخل النظام |
-| 3 | Basic RAG Chat | ⏳ قادمة | سؤال/جواب مع مصادر |
+| 3 | Basic RAG Chat | ✅ مكتملة | سؤال/جواب مع مصادر |
 | 4 | Advanced RAG | ⏳ قادمة | استرجاع عالي الجودة + رفض آمن |
 | 5 | Agents + MCP | ⏳ قادمة | تنفيذ مهام بأدوات وحدود |
 | 6 | Evals + Cost + Observability | ⏳ قادمة | إثبات الجودة والتكلفة في الإنتاج |
@@ -211,9 +211,9 @@
 - Agents
 
 ### Definition of Done المتوقع
-- [ ] سؤال على مستند معروف يعيد جوابًا مع مصدر
-- [ ] العزل حسب workspace مستمر
-- [ ] مسار API واضح للمحادثة
+- [x] سؤال على مستند معروف يعيد جوابًا مع مصدر
+- [x] العزل حسب workspace مستمر
+- [x] مسار API واضح للمحادثة
 
 ---
 
@@ -543,8 +543,65 @@ Upload → Document(queued) → processing → extract → chunk → save chunks
 5. لا RAG بعد — فقط تجهيز المعرفة
 
 ### نتيجة التحقق
-- Migration: `0003_phase2 (head)`
+- Migration: `0003_phase2`
 - اختبارات: رفع TXT، عزل workspace، رفض الامتداد غير المدعوم
+
+---
+
+## المرحلة 3 — التفصيل بعد التنفيذ ✅
+
+### الهدف الذي حققناه
+أول RAG حقيقي: اسأل مستندات الـ workspace واحصل على جواب مع citations، عبر بوابة LiteLLM واحدة (مع mock mode للاختبارات/دون مفتاح).
+
+### مبتدئ vs سنيور (ما طبّقناه)
+| العادة الضعيفة | ما نفذناه |
+|----------------|-----------|
+| لصق المستند كاملًا في الـ prompt | embed → cosine retrieval (top_k) → سياق محدود |
+| SDK مزوّد داخل الـ routes | `LLMClient` فقط (LiteLLM) — تبديل المزوّد من `.env` |
+| جواب بلا مصدر | `citations[]` مع chunk/document/snippet |
+| لا محادثة | `conversations` + `messages` + tokens/latency |
+| الاعتماد على API خارجي في الاختبارات | `LLM_MOCK_MODE=true` embeddings/إجابات حتمية |
+
+### Pipeline الفعلي
+```text
+Upload (Phase 2) → chunks → EmbeddingService → Vector(1536) على document_chunks
+Ask → embed question → similarity_search(workspace) → prompt + sources → LiteLLM complete
+     → save user/assistant messages + citations
+```
+
+### الملفات الأساسية
+| الملف | الدور |
+|------|--------|
+| `app/services/llm_client.py` | بوابة embeddings + completion (LiteLLM / mock) |
+| `app/services/embedding_service.py` | تضمين chunks بعد الرفع |
+| `app/services/rag_service.py` | ask flow + صلاحيات |
+| `app/repositories/chunk_repository.py` | تحديث embeddings + cosine search |
+| `app/repositories/conversation_repository.py` | محادثات/رسائل |
+| `app/models/conversation.py` | جداول conversations + messages |
+| `app/api/routes/conversations.py` | endpoints |
+| `alembic/...0004_phase3...` | extension vector + عمود embedding + جداول الشات |
+
+### Endpoints
+- `POST /workspaces/{id}/conversations`
+- `GET /workspaces/{id}/conversations`
+- `GET /workspaces/{id}/conversations/{cid}/messages`
+- `POST /workspaces/{id}/conversations/{cid}/messages` (ask)
+
+### قرارات سنيور
+1. Postgres image: `pgvector/pgvector:pg16` + `CREATE EXTENSION vector`
+2. بُعد التضمين: 1536 (`text-embedding-3-small`) قابل للضبط عبر `.env`
+3. الاسترجاع معزول بـ `workspace_id` + مستندات `ready` فقط
+4. لا استدعاء مزوّد من الـ routes أبدًا — فقط عبر `LLMClient`
+5. `LLM_MOCK_MODE` للـ CI/المحلي بدون فاتورة
+
+### درس ظهر أثناء التنفيذ
+- صورة الـ API القديمة لم تكن تحتوي `pgvector` → التطبيق يسقط عند import النموذج؛ الحل الدائم: إعادة بناء الصورة من `requirements.txt` المحدَّث.
+- تعارض `UPLOAD_DIR` بين ملفات الاختبار → `tests/conftest.py` موحّد + `get_settings().upload_dir`.
+
+### نتيجة التحقق
+- Migration: `0004_phase3 (head)`
+- اختبارات: `7 passed` (تشمل ask + citations + عزل 403 لغير العضو)
+- `/health` = ok على Docker
 
 ---
 
@@ -564,9 +621,9 @@ Upload → Document(queued) → processing → extract → chunk → save chunks
 
 ## الخطوة التالية
 
-**المرحلة 3 — Basic RAG Chat**
+**المرحلة 4 — Advanced RAG**
 
 عند البدء:
-1. نشرح embeddings + retrieval + citations بأسلوب السنيور
-2. ننفّذ الشات فوق الـ chunks الجاهزة من المرحلة 2
+1. نشرح Hybrid (dense + BM25) + RRF + rerank + refusal بأسلوب السنيور
+2. نرفع جودة الاسترجاع فوق الـ cosine البحث الحالي
 3. نوثّق التنفيذ في القسم ب
