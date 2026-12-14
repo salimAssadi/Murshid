@@ -5,6 +5,8 @@ Enterprise Knowledge Copilot — منتج تعليمي + محفظة مهنية،
 **المرحلة الحالية: 1 — Auth + Workspaces + RBAC**  
 **بيئة التشغيل الأساسية: Docker** (Python 3.12 داخل الحاوية + PostgreSQL 16)
 
+توثيق كل المراحل وشرح المنجز منها: [`PHASES.md`](./PHASES.md)
+
 ---
 
 ## ماذا يقدّم المشروع حتى الآن؟
