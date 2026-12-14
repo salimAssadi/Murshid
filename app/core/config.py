@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     # SQLAlchemy URL, e.g. postgresql+psycopg://user:pass@host:5432/db
     database_url: str = "postgresql+psycopg://murshid:murshid@localhost:5432/murshid"
 
+    # Auth / JWT — never commit real secrets; override via .env
+    jwt_secret: str = "change-me-in-env-to-a-long-random-string"
+    jwt_algorithm: str = "HS256"
+    jwt_expire_minutes: int = 60 * 24  # 24 hours for local learning
+
 
 @lru_cache
 def get_settings() -> Settings:

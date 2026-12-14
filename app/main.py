@@ -7,10 +7,18 @@ Senior note: the app does NOT mutate schema on startup.
 Run migrations explicitly: `alembic upgrade head`
 """
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
-from app.api.routes import health
+from app.api.routes import auth, health, workspaces
 from app.core.config import get_settings
+from app.core.exceptions import (
+    AppError,
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    UnauthorizedError,
+)
 
 
 def create_app() -> FastAPI:
@@ -19,13 +27,29 @@ def create_app() -> FastAPI:
     application = FastAPI(
         title=settings.app_name,
         description=(
-            "Enterprise Knowledge Copilot — Phase 0 (Alembic-hardened). "
-            "Auth, RAG, and Agents come in later phases."
+            "Enterprise Knowledge Copilot — Phase 1 (Auth + Workspaces + RBAC). "
+            "RAG and Agents come in later phases."
         ),
-        version="0.1.0",
+        version="0.2.0",
     )
 
+    @application.exception_handler(AppError)
+    async def app_error_handler(_request: Request, exc: AppError) -> JSONResponse:
+        status_map = {
+            UnauthorizedError: 401,
+            ForbiddenError: 403,
+            NotFoundError: 404,
+            ConflictError: 409,
+        }
+        status_code = status_map.get(type(exc), 400)
+        return JSONResponse(
+            status_code=status_code,
+            content={"detail": exc.message, "code": exc.code},
+        )
+
     application.include_router(health.router)
+    application.include_router(auth.router)
+    application.include_router(workspaces.router)
 
     return application
 

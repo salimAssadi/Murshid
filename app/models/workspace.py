@@ -12,6 +12,7 @@ from app.core.database import Base
 
 if TYPE_CHECKING:
     from app.models.user import User
+    from app.models.workspace_member import WorkspaceMember
 
 
 class Workspace(Base):
@@ -26,3 +27,7 @@ class Workspace(Base):
     )
 
     owner: Mapped[User] = relationship(back_populates="owned_workspaces")
+    members: Mapped[list[WorkspaceMember]] = relationship(
+        back_populates="workspace",
+        cascade="all, delete-orphan",
+    )
