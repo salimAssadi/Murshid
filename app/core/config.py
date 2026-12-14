@@ -34,6 +34,12 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 24  # 24 hours for local learning
 
+    # Phase 2 — document ingestion
+    upload_dir: str = "/data/uploads"
+    max_upload_bytes: int = 10 * 1024 * 1024  # 10 MB
+    chunk_size: int = 800
+    chunk_overlap: int = 100
+
 
 @lru_cache
 def get_settings() -> Settings:

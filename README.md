@@ -2,7 +2,7 @@
 
 Enterprise Knowledge Copilot — منتج تعليمي + محفظة مهنية، يُبنى على مراحل.
 
-**المرحلة الحالية: 1 — Auth + Workspaces + RBAC**  
+**المرحلة الحالية: 2 — Document Ingestion**  
 **بيئة التشغيل الأساسية: Docker** (Python 3.12 داخل الحاوية + PostgreSQL 16)
 
 توثيق كل المراحل وشرح المنجز منها: [`PHASES.md`](./PHASES.md)
@@ -24,6 +24,13 @@ Enterprise Knowledge Copilot — منتج تعليمي + محفظة مهنية،
 - أدوار: `admin` | `manager` | `member`
 - طبقات: routes → services → repositories
 - Migration: `0002_phase1`
+
+### المرحلة 2
+- رفع مستندات PDF/MD/TXT داخل Workspace
+- استخراج نص + chunking
+- حالات: `queued | processing | ready | failed`
+- عزل المستندات حسب العضوية
+- Migration: `0003_phase2`
 
 ---
 
@@ -151,6 +158,11 @@ SELECT * FROM users;
 | POST | `/workspaces/{id}/members` | admin |
 | PATCH | `/workspaces/{id}/members/{user_id}` | admin |
 | DELETE | `/workspaces/{id}/members/{user_id}` | admin |
+| POST | `/workspaces/{id}/documents` | عضو (multipart file) |
+| GET | `/workspaces/{id}/documents` | عضو |
+| GET | `/workspaces/{id}/documents/{doc_id}` | عضو |
+| POST | `/workspaces/{id}/documents/{doc_id}/reprocess` | manager+ |
+| DELETE | `/workspaces/{id}/documents/{doc_id}` | uploader أو admin |
 
 ### تجربة سريعة للـ Auth
 
@@ -260,8 +272,8 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 | المرحلة | التركيز |
 |--------:|---------|
 | 0 | الهيكل + Alembic baseline |
-| 1 | Auth + Workspaces + RBAC (أنت هنا) |
-| 2 | Document ingestion |
+| 1 | Auth + Workspaces + RBAC |
+| 2 | Document ingestion (أنت هنا) |
 | 3 | Basic RAG chat |
 | 4 | Advanced RAG (hybrid + rerank + refusal) |
 | 5 | Agents + MCP |

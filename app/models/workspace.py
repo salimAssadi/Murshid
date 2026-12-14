@@ -11,6 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
 if TYPE_CHECKING:
+    from app.models.document import Document
     from app.models.user import User
     from app.models.workspace_member import WorkspaceMember
 
@@ -28,6 +29,10 @@ class Workspace(Base):
 
     owner: Mapped[User] = relationship(back_populates="owned_workspaces")
     members: Mapped[list[WorkspaceMember]] = relationship(
+        back_populates="workspace",
+        cascade="all, delete-orphan",
+    )
+    documents: Mapped[list[Document]] = relationship(
         back_populates="workspace",
         cascade="all, delete-orphan",
     )

@@ -1,4 +1,4 @@
-"""Shared enumerations for domain roles."""
+"""Shared enumerations for domain roles and document lifecycle."""
 
 from enum import StrEnum
 
@@ -7,6 +7,13 @@ class WorkspaceRole(StrEnum):
     ADMIN = "admin"
     MANAGER = "manager"
     MEMBER = "member"
+
+
+class DocumentStatus(StrEnum):
+    QUEUED = "queued"
+    PROCESSING = "processing"
+    READY = "ready"
+    FAILED = "failed"
 
 
 # Higher number = more privilege

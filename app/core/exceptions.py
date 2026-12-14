@@ -26,3 +26,8 @@ class ForbiddenError(AppError):
 class NotFoundError(AppError):
     def __init__(self, message: str = "Not found") -> None:
         super().__init__(message, code="not_found")
+
+
+class ValidationAppError(AppError):
+    def __init__(self, message: str) -> None:
+        super().__init__(message, code="validation_error")

@@ -10,7 +10,7 @@ Run migrations explicitly: `alembic upgrade head`
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.api.routes import auth, health, workspaces
+from app.api.routes import auth, documents, health, workspaces
 from app.core.config import get_settings
 from app.core.exceptions import (
     AppError,
@@ -18,6 +18,7 @@ from app.core.exceptions import (
     ForbiddenError,
     NotFoundError,
     UnauthorizedError,
+    ValidationAppError,
 )
 
 
@@ -27,10 +28,10 @@ def create_app() -> FastAPI:
     application = FastAPI(
         title=settings.app_name,
         description=(
-            "Enterprise Knowledge Copilot — Phase 1 (Auth + Workspaces + RBAC). "
-            "RAG and Agents come in later phases."
+            "Enterprise Knowledge Copilot — Phase 2 (Document Ingestion). "
+            "RAG chat comes next."
         ),
-        version="0.2.0",
+        version="0.3.0",
     )
 
     @application.exception_handler(AppError)
@@ -40,6 +41,7 @@ def create_app() -> FastAPI:
             ForbiddenError: 403,
             NotFoundError: 404,
             ConflictError: 409,
+            ValidationAppError: 400,
         }
         status_code = status_map.get(type(exc), 400)
         return JSONResponse(
@@ -50,6 +52,7 @@ def create_app() -> FastAPI:
     application.include_router(health.router)
     application.include_router(auth.router)
     application.include_router(workspaces.router)
+    application.include_router(documents.router)
 
     return application
 

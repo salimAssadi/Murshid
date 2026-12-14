@@ -26,6 +26,7 @@ services:
       # Inside Docker network the DB hostname is the service name "db"
       DATABASE_URL: postgresql+psycopg://murshid:murshid@db:5432/murshid
       APP_ENV: docker
+      UPLOAD_DIR: /data/uploads
     ports:
       - "8000:8000"
     volumes:
@@ -33,6 +34,7 @@ services:
       - ./app:/app/app
       - ./alembic:/app/alembic
       - ./alembic.ini:/app/alembic.ini
+      - murshid_uploads:/data/uploads
     depends_on:
       db:
         condition: service_healthy
@@ -45,3 +47,4 @@ services:
 
 volumes:
   murshid_pgdata:
+  murshid_uploads:

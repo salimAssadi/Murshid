@@ -9,7 +9,7 @@
 **المنتج:** Murshid — مساعد معرفة مؤسسي (Knowledge Copilot) + وكلاء عمليات لاحقًا.  
 **الستاك الأساسي:** Python + FastAPI + PostgreSQL (+ pgvector لاحقًا) + Alembic + Docker  
 **خلفية المتعلّم المعتمدة في الشرح:** Backend قوي بـ PHP (Laravel-like) + خبرة RAG سابقة  
-**المرحلة الحالية:** `1` ✅ — التالية: `2`
+**المرحلة الحالية:** `2` ✅ — التالية: `3`
 
 ---
 
@@ -32,7 +32,7 @@
 |--------:|-------|--------|--------|
 | 0 | الهيكل + Alembic | ✅ مكتملة | خدمة حقيقية قابلة للتشغيل |
 | 1 | Auth + Workspaces + RBAC | ✅ مكتملة | هوية + عزل + صلاحيات |
-| 2 | Document Ingestion | ⏳ قادمة | معرفة الشركة داخل النظام |
+| 2 | Document Ingestion | ✅ مكتملة | معرفة الشركة داخل النظام |
 | 3 | Basic RAG Chat | ⏳ قادمة | سؤال/جواب مع مصادر |
 | 4 | Advanced RAG | ⏳ قادمة | استرجاع عالي الجودة + رفض آمن |
 | 5 | Agents + MCP | ⏳ قادمة | تنفيذ مهام بأدوات وحدود |
@@ -177,11 +177,11 @@
 - الإجابة الذكية (مرحلة 3)
 - hybrid retrieval المتقدم (مرحلة 4)
 
-### Definition of Done المتوقع
-- [ ] رفع مستند داخل workspace يظهر بحالة ready
-- [ ] chunks موجودة في DB
-- [ ] مستخدم من مساحة أخرى لا يرى المستند
-- [ ] migration جديد عبر Alembic
+### Definition of Done
+- [x] رفع مستند داخل workspace يظهر بحالة ready
+- [x] chunks موجودة في DB
+- [x] مستخدم من مساحة أخرى لا يرى المستند
+- [x] migration جديد عبر Alembic (`0003_phase2`)
 
 ---
 
@@ -498,6 +498,56 @@ HTTP Request
 
 ---
 
+## المرحلة 2 — التفصيل بعد التنفيذ ✅
+
+### الهدف الذي حققناه
+إدخال مستندات الـ Workspace عبر pipeline بحالات واضحة، مع استخراج نص وchunking قابل للبحث لاحقًا.
+
+### مبتدئ vs سنيور (ما طبّقناه)
+| العادة الضعيفة | ما نفذناه |
+|----------------|-----------|
+| حفظ ملف فقط | statuses: queued → processing → ready/failed |
+| بدون عزل | كل مستند مربوط بـ workspace + فحص عضوية |
+| فشل صامت | `error_message` + حالة `failed` |
+| حذف ناقص | حذف DB chunks + الملف من التخزين |
+
+### Pipeline الفعلي
+```text
+Upload → Document(queued) → processing → extract → chunk → save chunks → ready
+                                                              ↘ failed + error_message
+```
+
+### الملفات الأساسية
+| الملف | الدور |
+|------|--------|
+| `app/models/document.py` | جداول documents + document_chunks |
+| `app/services/storage_service.py` | حفظ/حذف الملفات |
+| `app/services/extraction_service.py` | TXT/MD/PDF → نص |
+| `app/services/chunking_service.py` | تقسيم النص |
+| `app/services/document_service.py` | orchestration + صلاحيات |
+| `app/api/routes/documents.py` | endpoints |
+| `alembic/...0003_phase2...` | migration |
+
+### Endpoints
+- `POST /workspaces/{id}/documents`
+- `GET /workspaces/{id}/documents`
+- `GET /workspaces/{id}/documents/{doc_id}`
+- `POST /workspaces/{id}/documents/{doc_id}/reprocess` (manager+)
+- `DELETE /workspaces/{id}/documents/{doc_id}` (uploader أو admin)
+
+### قرارات سنيور
+1. الأنواع المسموحة فقط: `.txt` `.md` `.pdf`
+2. حد الحجم: 10MB
+3. التخزين في volume Docker: `/data/uploads`
+4. المعالجة متزامنة مع statuses (خلفية لاحقًا إذا لزم)
+5. لا RAG بعد — فقط تجهيز المعرفة
+
+### نتيجة التحقق
+- Migration: `0003_phase2 (head)`
+- اختبارات: رفع TXT، عزل workspace، رفض الامتداد غير المدعوم
+
+---
+
 ## كيف نحدّث هذا الملف بعد كل مرحلة؟
 
 بعد إنهاء أي مرحلة جديدة نضيف في **القسم ب** نفس العناصر:
@@ -514,9 +564,9 @@ HTTP Request
 
 ## الخطوة التالية
 
-**المرحلة 2 — Document Ingestion**
+**المرحلة 3 — Basic RAG Chat**
 
 عند البدء:
-1. نشرحها هنا/في الدردشة بنفس أسلوب السنيور التفصيلي
-2. ننفّذ في الكود (models + alembic + services + routes + tests)
-3. نعود لتوثيق «ما نُفّذ فعلًا» في القسم ب
+1. نشرح embeddings + retrieval + citations بأسلوب السنيور
+2. ننفّذ الشات فوق الـ chunks الجاهزة من المرحلة 2
+3. نوثّق التنفيذ في القسم ب

@@ -29,3 +29,7 @@ htmlcov/
 *.log
 .mypy_cache/
 .ruff_cache/
+
+# Uploaded documents (local/dev)
+data/uploads/
+uploads/
