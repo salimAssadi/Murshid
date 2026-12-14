@@ -1,0 +1,38 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: murshid-db
+    environment:
+      POSTGRES_USER: murshid
+      POSTGRES_PASSWORD: murshid
+      POSTGRES_DB: murshid
+    ports:
+      - "5432:5432"
+    volumes:
+      - murshid_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U murshid -d murshid"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    container_name: murshid-api
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://murshid:murshid@db:5432/murshid
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  murshid_pgdata:
