@@ -1,9 +1,12 @@
 """RAG ask flow: LangGraph retrieve → generate, with workspace isolation."""
 
+from langchain_core.messages import HumanMessage
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ForbiddenError, NotFoundError, ValidationAppError
-from app.graphs.rag import build_rag_graph
+from app.core.langgraph.context import RagRuntimeContext
+from app.core.langgraph.graph import langgraph_agent
+from app.core.langgraph.threads import conversation_thread_id
 from app.models.enums import WorkspaceRole, role_at_least
 from app.models.user import User
 from app.repositories.chunk_repository import ChunkRepository
@@ -12,11 +15,13 @@ from app.repositories.workspace_repository import WorkspaceRepository
 from app.schemas.chat import (
     AskRequest,
     AskResponse,
+    CitationResponse,
     ConversationResponse,
     MessageResponse,
 )
-from app.services.llm_client import LLMClient
-from app.services.llm_config_service import LlmConfigService
+from app.services.llm.config import LlmConfigService
+from app.services.llm.service import LLMClient
+from app.services.memory import memory_service
 
 
 class RagService:
@@ -86,7 +91,7 @@ class RagService:
         if not question:
             raise ValidationAppError("Question cannot be empty")
 
-        self.conversations.add_message(
+        user_message = self.conversations.add_message(
             conversation_id=conversation.id,
             role="user",
             content=question,
@@ -94,14 +99,39 @@ class RagService:
 
         runtime = self.llm_config.resolve_for_workspace(workspace_id)
         llm = LLMClient(runtime)
-        graph = build_rag_graph(
-            llm=llm,
-            chunks=self.chunks,
+        thread_id = conversation_thread_id(
             workspace_id=workspace_id,
-            top_k=runtime.rag_top_k,
+            user_id=actor.id,
+            conversation_id=conversation.id,
         )
-        graph_output = graph.invoke({"question": question})
-        citations = graph_output["citations"]
+        messages = [HumanMessage(content=question)]
+        if not langgraph_agent.thread_has_memory(thread_id):
+            prior = [
+                message
+                for message in self.conversations.list_messages(conversation.id)
+                if message.id != user_message.id
+            ]
+            messages = [
+                *memory_service.messages_from_transcript(prior),
+                HumanMessage(content=question),
+            ]
+
+        graph_output = langgraph_agent.invoke_rag(
+            question=question,
+            messages=messages,
+            thread_id=thread_id,
+            context=RagRuntimeContext(
+                workspace_id=workspace_id,
+                user_id=actor.id,
+                conversation_id=conversation.id,
+                top_k=runtime.rag_top_k,
+                llm=llm,
+                chunks=self.chunks,
+            ),
+        )
+        citations = [
+            CitationResponse.model_validate(item) for item in graph_output["citations"]
+        ]
         completion = graph_output["completion"]
 
         assistant = self.conversations.add_message(

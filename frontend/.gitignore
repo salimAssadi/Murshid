@@ -47,5 +47,9 @@ next-env.d.ts
 .cursorrules
 /memory-bank
 
+# Canonical skills live in .agents/skills
+.claude/skills/*
+!.claude/skills/README.md
+
 # Sentry Config File
 .env.sentry-build-plugin

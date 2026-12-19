@@ -7,10 +7,13 @@ Senior note: the app does NOT mutate schema on startup.
 Run migrations explicitly: `alembic upgrade head`
 """
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.api.routes import auth, conversations, documents, health, llm_settings, workspaces
+from app.api.v1.api import api_router
 from app.core.config import get_settings
 from app.core.exceptions import (
     AppError,
@@ -20,6 +23,14 @@ from app.core.exceptions import (
     UnauthorizedError,
     ValidationAppError,
 )
+from app.core.langgraph.checkpoint import close_checkpointer, setup_checkpointer
+
+
+@asynccontextmanager
+async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
+    setup_checkpointer()
+    yield
+    close_checkpointer()
 
 
 def create_app() -> FastAPI:
@@ -28,9 +39,10 @@ def create_app() -> FastAPI:
     application = FastAPI(
         title=settings.app_name,
         description=(
-            "Enterprise Knowledge Copilot — Phase 3 (Basic RAG Chat)."
+            "Enterprise Knowledge Agent — Phase 3 complete, Agent Runtime foundation."
         ),
         version="0.4.0",
+        lifespan=lifespan,
     )
 
     @application.exception_handler(AppError)
@@ -48,12 +60,7 @@ def create_app() -> FastAPI:
             content={"detail": exc.message, "code": exc.code},
         )
 
-    application.include_router(health.router)
-    application.include_router(auth.router)
-    application.include_router(workspaces.router)
-    application.include_router(documents.router)
-    application.include_router(conversations.router)
-    application.include_router(llm_settings.router)
+    application.include_router(api_router)
 
     return application
 

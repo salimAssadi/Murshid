@@ -7,8 +7,8 @@ import threading
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from app.core.llm_runtime import LlmRuntimeConfig, openai_sdk_model_id
-from app.services.llm_client import LLMClient
+from app.services.llm.registry import LlmRuntimeConfig, openai_sdk_model_id
+from app.services.llm.service import LLMClient
 
 
 class _CaptureHandler(BaseHTTPRequestHandler):

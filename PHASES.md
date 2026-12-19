@@ -6,10 +6,10 @@
 1. تعلّم هندسة الذكاء الاصطناعي كما يعمل **سنيور Backend/AI Engineer**
 2. الوصول في النهاية إلى **منتج Demo جاهز** يُعرض في المقابلة
 
-**المنتج:** Murshid — مساعد معرفة مؤسسي (Knowledge Copilot) + وكلاء عمليات لاحقًا.  
-**الستاك الأساسي:** Python + FastAPI + PostgreSQL (+ pgvector لاحقًا) + Alembic + Docker  
+**المنتج:** Murshid — وكيل معرفة مؤسسي داخل Workspace. يسترجع من مستندات الشركة، يتذكر خيط المحادثة، يرفض عند ضعف الدليل، ثم ينفّذ مهامًا مضبوطة بأدوات وحدود وموافقة بشرية.  
+**الستاك الأساسي:** Python + FastAPI + Next.js BFF + PostgreSQL + pgvector + LangGraph + Alembic + Docker  
 **خلفية المتعلّم المعتمدة في الشرح:** Backend قوي بـ PHP (Laravel-like) + خبرة RAG سابقة  
-**المرحلة الحالية:** `3` ✅ — التالية: `4`
+**المرحلة الحالية:** `3` ✅ + أساس Agent Runtime ✅ — التالية: `4`
 
 ---
 
@@ -26,6 +26,37 @@
 
 ---
 
+## فكرة الوكيل المؤسسي
+
+مرشد يعمل كوكيل محكوم، لا كدردشة فوق ملفات.
+
+```text
+المستخدم → Next.js BFF → FastAPI (عضوية Workspace)
+                         → Service (صلاحيات + سجل المنتج)
+                         → LangGraphAgent (thread_id + checkpointer)
+                         → Knowledge Plane ثم Tools لاحقًا
+                         → جواب + مصادر، أو رفض، أو طلب موافقة
+```
+
+خمس ذاكرات تبقى منفصلة:
+
+| الذاكرة | المالك | العمر | الحالة اليوم |
+|---------|--------|------|----------------|
+| حالة التشغيل | قنوات LangGraph | دورة واحدة | `question` / `context` / `citations` |
+| ذاكرة الخيط القصيرة | Checkpointer + `thread_id` | محادثة واحدة عبر الإعادات | ✅ `ws:{workspace}:user:{user}:conv:{id}` |
+| سجل المنتج | جدولا `conversations` و`messages` | واجهة + citations + tokens | ✅ مصدر حقيقة الـ UI |
+| معرفة الـ Workspace | pgvector على chunks | مستندات المساحة | ✅ cosine معزول بـ `workspace_id` |
+| الذاكرة طويلة المدى | LangGraph Store | حقائق عبر المحادثات | المرحلة 5 |
+
+قواعد لا تتغيّر مع تقدّم المراحل:
+
+1. الرسم لا يتحقق من العضوية؛ الخدمة تفعل ذلك قبل `invoke`.
+2. التبعيات الحية (`LLMClient`، المستودع، هوية المستأجر) تمر عبر runtime context.
+3. كل أداة لاحقًا تُخوَّل داخل Workspace نفسه، بحد خطوات وسجل تدقيق.
+4. الاسترجاع يبقى داخل Knowledge Plane حتى بعد إضافة الأدوات.
+
+---
+
 ## فهرس سريع
 
 | المرحلة | الاسم | الحالة | المخرج |
@@ -33,10 +64,10 @@
 | 0 | الهيكل + Alembic | ✅ مكتملة | خدمة حقيقية قابلة للتشغيل |
 | 1 | Auth + Workspaces + RBAC | ✅ مكتملة | هوية + عزل + صلاحيات |
 | 2 | Document Ingestion | ✅ مكتملة | معرفة الشركة داخل النظام |
-| 3 | Basic RAG Chat | ✅ مكتملة | سؤال/جواب مع مصادر |
-| 4 | Advanced RAG | ⏳ قادمة | استرجاع عالي الجودة + رفض آمن |
-| 5 | Agents + MCP | ⏳ قادمة | تنفيذ مهام بأدوات وحدود |
-| 6 | Evals + Cost + Observability | ⏳ قادمة | إثبات الجودة والتكلفة في الإنتاج |
+| 3 | Basic RAG + أساس Runtime | ✅ مكتملة | سؤال/جواب مع مصادر + خيط LangGraph |
+| 4 | Knowledge Plane للوكيل | ⏳ قادمة | استرجاع هجين + رفض آمن + أثر قابل للمراجعة |
+| 5 | وكيل مؤسسي: ذاكرة + أدوات + موافقة | ⏳ قادمة | مهام متعددة الخطوات داخل حدود الـ Workspace |
+| 6 | Evals + Cost + Observability | ⏳ قادمة | إثبات جودة الاسترجاع والوكيل والتكلفة |
 | 7 | Demo Product | ⏳ قادمة | منتج جاهز للعرض والمقابلة |
 
 ---
@@ -185,10 +216,10 @@
 
 ---
 
-## المرحلة 3 — Basic RAG Chat
+## المرحلة 3 — Basic RAG Chat + أساس Agent Runtime
 
 ### هدف المرحلة بجملة واحدة
-أول تجربة منتج حقيقية: اسأل مستندات المساحة واحصل على جواب مرتبط بمصادر.
+أول تجربة منتج حقيقية: اسأل مستندات المساحة، واحصل على جواب بمصادر، عبر رسم LangGraph يتذكر خيط المحادثة.
 
 ### مبتدئ vs سنيور
 
@@ -197,104 +228,118 @@
 | لصق النص كاملًا في الـ prompt | retrieval + context محدود |
 | جواب بدون مصدر | citations `[1][2]` |
 | لا حفظ للمحادثة | conversations + messages |
-| تجاهل التكلفة | تسجيل أولي للـ tokens/latency إن أمكن |
+| سلسلة استدعاءات داخل الخدمة | StateGraph: retrieve → generate |
+| ذاكرة في متغير العملية | Checkpointer + `thread_id` معزول بالمستأجر |
 
 ### ماذا سنبني؟
-- embeddings + تخزين متجهات (مثل pgvector)
+- embeddings + تخزين متجهات (pgvector)
 - سؤال/جواب من مستندات الـ workspace فقط
 - citations بسيطة
 - حفظ المحادثة
-- (اختياري مبكر) streaming
+- رسم RAG على Agent Runtime
+- ذاكرة قصيرة المدى عبر checkpoints
 
 ### خارج النطاق
 - BM25/rerank المتقدم
-- Agents
+- أدوات الوكيل وStore طويل المدى
 
 ### Definition of Done المتوقع
 - [x] سؤال على مستند معروف يعيد جوابًا مع مصدر
 - [x] العزل حسب workspace مستمر
 - [x] مسار API واضح للمحادثة
+- [x] المتابعة داخل نفس المحادثة تستخدم ذاكرة الخيط
 
 ---
 
-## المرحلة 4 — Advanced RAG
+## المرحلة 4 — Knowledge Plane للوكيل (Advanced RAG)
 
 ### هدف المرحلة بجملة واحدة
-رفع جودة الاسترجاع إلى مستوى يُطلب في وظائف AI Engineer.
+رفع استرجاع الوكيل إلى مستوى مؤسسي: أدلة أدق، رفض صريح، وأثر يمكن مراجعته قبل أن نسمح للوكيل بتنفيذ مهام.
 
 ### مبتدئ vs سنيور
 
 | مبتدئ | سنيور |
 |------|--------|
 | vector search فقط | Hybrid: dense + BM25 + RRF |
-| أخذ أول نتائج كما هي | reranking
-| التلفيق عند الجهل | refusal صريح عند ضعف الأدلة |
-| لا تتبع | تسجيل ما تم استرجاعه (retrieval traces) |
+| أخذ أول نتائج كما هي | reranking |
+| التلفيق عند الجهل | عقدة رفض عند ضعف الأدلة |
+| لا تتبع | retrieval trace لكل سؤال |
+| RAG منفصل عن الرسم | نفس `retrieve` داخل LangGraph، بجودة أعلى |
 
 ### ماذا سنبني؟
-- Dense retrieval
-- Sparse retrieval (BM25)
+- الإبقاء على Dense retrieval الحالي
+- Sparse retrieval (BM25) داخل حدود الـ Workspace
 - دمج النتائج (RRF)
 - Reranker
-- وضع `strict` (مستندات فقط) مع رفض آمن
-- تحسين citations
+- عقدة قرار بعد الاسترجاع: توليد أو رفض
+- وضع `strict` (مستندات فقط)
+- تحسين citations وربطها بالأثر
+- تسجيل الاسترجاع: الاستعلام، المرشحون، الدرجات، القرار
 
-### لماذا هذه المرحلة حاسمة للتوظيف؟
-سوق AI Engineer يكرر بقوة: **RAG + جودة الاسترجاع + عدم الهلوسة**.
+### لماذا قبل الأدوات؟
+وكيل مؤسسي بلا أدلة جيدة ينفّذ مهامًا على معرفة ضعيفة. المرحلة 4 تجعل Knowledge Plane جديرًا بأن يصبح أداة في المرحلة 5.
 
 ### Definition of Done المتوقع
-- [ ] سؤال داخل المعرفة يستشهد بمصدر صحيح
-- [ ] سؤال خارج المعرفة يُرفض بوضوح
-- [ ] أثر الاسترجاع قابل للمراجعة
+- [ ] سؤال داخل المعرفة يستشهد بمصدر صحيح بعد الدمج وإعادة الترتيب
+- [ ] سؤال خارج المعرفة يُرفض بوضوح دون اختلاق
+- [ ] أثر الاسترجاع قابل للمراجعة من الـ API أو السجل
+- [ ] العزل حسب Workspace يبقى قائمًا في dense وsparse معًا
 
 ---
 
-## المرحلة 5 — Agents + MCP
+## المرحلة 5 — وكيل مؤسسي: ذاكرة طويلة + أدوات + موافقة
 
 ### هدف المرحلة بجملة واحدة
-تحويل النظام من «سؤال/جواب» إلى «تنفيذ مهام مضبوطة».
+تحويل مرشد من «اسأل المستندات» إلى وكيل ينفّذ مهامًا داخل Workspace، بذاكرة عبر المحادثات، وأدوات مصرّح بها، وحدود، وموافقة بشرية.
 
 ### مبتدئ vs سنيور
 
 | مبتدئ | سنيور |
 |------|--------|
-| الاعتماد الأعمى على إطار | فهم agent loop يدويًا ثم LangGraph |
-| أدوات بلا حدود | step limit + audit log |
-| أفعال خطرة تلقائيًا | human-in-the-loop للموافقة |
-| لا معيارية للأدوات | MCP tool واحد على الأقل |
+| حلقة أدوات بلا هوية | نفس `LangGraphAgent` + `thread_id` الحالي |
+| ذاكرة واحدة لكل شيء | فصل الخيط / السجل / المعرفة / Store |
+| أدوات ترى كل المستندات | كل أداة تعيد فحص عضوية Workspace |
+| أفعال خطرة تلقائيًا | interrupt وموافقة قبل الأداة الحساسة |
+| إطار يخفي الحلقة | نفهم: خطّط → أداة → لاحظ → أجب |
 
 ### ماذا سنبني؟
-- وكيل: يخطّط → يستدعي أدوات → يلاحظ → يجيب
-- أدوات مثل: `search_docs`, `get_document_chunk`, `summarize_conversation`, `create_support_ticket` (داخلي)، حاسبة آمنة
-- حد أقصى للخطوات
-- موافقة بشرية قبل الأدوات الحساسة
-- MCP server يعرض `search_docs`
+- LangGraph Store لحقائق المستخدم والمساحة عبر المحادثات
+- سجل أدوات في `app/core/langgraph/tools`
+- أدوات أولية: `search_docs` (تستدعي Knowledge Plane)، `get_document_chunk`، `summarize_conversation`
+- حلقة وكيل فوق الرسم الحالي، مع الإبقاء على مسار السؤال المباشر
+- حد أقصى للخطوات وسجل تدقيق لكل استدعاء أداة
+- موافقة بشرية (interrupt) قبل الأدوات الحساسة مثل إنشاء تذكرة داخلية
+- MCP server يعرض `search_docs` بنفس قواعد العزل
 
 ### Definition of Done المتوقع
-- [ ] مهمة متعددة الخطوات تُنفَّذ وتُوثَّق
+- [ ] حقيقة تُحفظ في Store وتظهر في محادثة لاحقة لنفس المستخدم داخل المساحة
+- [ ] مهمة متعددة الخطوات تستدعي أداة واحدة على الأقل وتُوثَّق
 - [ ] لا تجاوز لحد الخطوات
-- [ ] فعل حسّاس يتطلب موافقة
+- [ ] أداة لا تعمل لمستخدم خارج الـ Workspace
+- [ ] فعل حسّاس يتوقف حتى الموافقة
 
 ---
 
 ## المرحلة 6 — Evals + Cost + Observability
 
 ### هدف المرحلة بجملة واحدة
-إثبات أن النظام ليس «demo لطيفًا» بل قابل للتشغيل والقياس.
+إثبات أن الاسترجاع والوكيل قابلان للقياس: جودة، تكلفة، وأثر تشغيل، لا مجرد انطباع demo.
 
 ### مبتدئ vs سنيور
 
 | مبتدئ | سنيور |
 |------|--------|
 | «يبدو جيدًا» | Golden set + مقاييس |
+| تقييم الجواب فقط | تقييم الاسترجاع والرفض وخطوات الوكيل |
 | لا ميزانية | daily budget لكل workspace |
 | لا CI للجودة | quality gate يفشل عند التراجع |
-| لوجات عشوائية | latency/tokens/cost منظمة |
+| لوجات عشوائية | latency/tokens/cost + أثر الرسم |
 
 ### ماذا سنبني؟
-- Golden set ≥ 30 سؤال
+- Golden set ≥ 30 سؤالًا، منها أسئلة رفض ومهام أدوات
 - مقاييس: faithfulness, answer relevancy, citation accuracy, refusal correctness
-- تتبع التكلفة والزمن
+- تقييم مسار الوكيل: الأداة الصحيحة، حد الخطوات، احترام العزل
+- تتبع التكلفة والزمن لكل thread
 - حد ميزانية يومي
 - لوحة/تقرير مقاييس بسيط
 - GitHub Action يفشل إذا انخفضت الجودة تحت عتبة
@@ -303,32 +348,33 @@
 - [ ] `eval` يعمل بأمر واحد
 - [ ] الميزانية تُحترم
 - [ ] CI gate موجود
+- [ ] فشل العزل أو الرفض يظهر في التقرير لا في انطباع يدوي
 
 ---
 
 ## المرحلة 7 — منتج Demo جاهز
 
 ### هدف المرحلة بجملة واحدة
-تحويل العمل إلى قصة محفظة قوية يمكن لأي مهندس تشغيلها وفهمها بسرعة.
+تحويل الوكيل المؤسسي إلى قصة محفظة: تشغيل واضح، واجهة للمسار الكامل، وقيود مذكورة بصدق.
 
 ### مبتدئ vs سنيور
 
 | مبتدئ | سنيور |
 |------|--------|
-| مشروع بلا README واضح | تشغيل خلال دقائق + توثيق قرارات |
+| مشروع بلا README واضح | تشغيل خلال دقائق + توثيق قرارات Runtime |
 | إخفاء القيود | ذكر القيود بصدق |
 | لا بيانات تجريبية | seed data واقعية |
-| لا UI للمسار الأساسي | واجهة تغطي التدفق الرئيسي |
+| واجهة منفصلة عن الوكيل | Copilot يعرض المصادر والرفض والموافقة |
 
 ### ماذا سنبني؟
-- UI للمسارات الأساسية (رفع/شات/أعضاء/مقاييس)
+- إكمال الواجهة الحالية: رفع، شات، أعضاء، أثر الاسترجاع، موافقة الأدوات، مقاييس
 - seed data (سياسات شركة وهمية)
-- README احترافي + مخطط معماري
-- قائمة قيود صريحة (honest limitations)
+- README احترافي + مخطط معماري للوكيل
+- قائمة قيود صريحة
 - قصة مقابلة جاهزة
 
 ### جملة المقابلة المستهدفة
-> بنيت منصة معرفة مؤسسية production-oriented: ingestion، hybrid RAG، agentic workflows مع MCP وhuman approval، مع eval gates ومراقبة تكلفة، ونشر عبر Docker.
+> بنيت وكيل معرفة مؤسسيًا: Workspace isolation، LangGraph runtime بذاكرة خيط وStore، hybrid RAG مع رفض آمن، أدوات مضبوطة مع MCP وموافقة بشرية، وeval gates مع مراقبة تكلفة، عبر FastAPI وNext.js وDocker.
 
 ---
 
@@ -387,7 +433,7 @@ Alembic ≈ Laravel Migrations:
 - `app/main.py` — نقطة الدخول
 - `app/core/config.py` — الإعدادات
 - `app/core/database.py` — الاتصال والجلسة
-- `app/api/routes/health.py` — فحص الحياة
+- `app/api/v1/health.py` — فحص الحياة
 - `alembic/` + `alembic.ini` — إدارة الـ schema
 - `docker-compose.yml` + `Dockerfile` + `docker/entrypoint.sh`
 
@@ -437,7 +483,7 @@ RAG بدون Auth/RBAC = خطر وقصة ضعيفة في المقابلة.
 
 ```text
 HTTP Request
-  → api/routes          (validation + status codes)
+  → api/v1              (validation + status codes)
   → services            (قواعد العمل)
   → repositories        (SQL/ORM فقط)
   → database
@@ -525,7 +571,7 @@ Upload → Document(queued) → processing → extract → chunk → save chunks
 | `app/services/extraction_service.py` | TXT/MD/PDF → نص |
 | `app/services/chunking_service.py` | تقسيم النص |
 | `app/services/document_service.py` | orchestration + صلاحيات |
-| `app/api/routes/documents.py` | endpoints |
+| `app/api/v1/documents.py` | endpoints |
 | `alembic/...0003_phase2...` | migration |
 
 ### Endpoints
@@ -551,35 +597,42 @@ Upload → Document(queued) → processing → extract → chunk → save chunks
 ## المرحلة 3 — التفصيل بعد التنفيذ ✅
 
 ### الهدف الذي حققناه
-أول RAG حقيقي: اسأل مستندات الـ workspace واحصل على جواب مع citations، عبر بوابة LiteLLM واحدة (مع mock mode للاختبارات/دون مفتاح).
+أول RAG حقيقي: اسأل مستندات الـ workspace واحصل على جواب مع citations، عبر `LLMClient` (OpenAI SDK مع `base_url` للبوابة، وmock mode للاختبارات/دون مفتاح). بعدها صار السؤال يمر عبر LangGraph.
 
 ### مبتدئ vs سنيور (ما طبّقناه)
 | العادة الضعيفة | ما نفذناه |
 |----------------|-----------|
 | لصق المستند كاملًا في الـ prompt | embed → cosine retrieval (top_k) → سياق محدود |
-| SDK مزوّد داخل الـ routes | `LLMClient` فقط (LiteLLM) — تبديل المزوّد من `.env` |
+| SDK مزوّد داخل الـ routes | `LLMClient` فقط — تبديل النموذج من إعدادات الـ Workspace و`.env` |
 | جواب بلا مصدر | `citations[]` مع chunk/document/snippet |
 | لا محادثة | `conversations` + `messages` + tokens/latency |
 | الاعتماد على API خارجي في الاختبارات | `LLM_MOCK_MODE=true` embeddings/إجابات حتمية |
+| سلسلة دوال داخل الخدمة | `retrieve → generate` على LangGraph + checkpointer |
 
 ### Pipeline الفعلي
 ```text
 Upload (Phase 2) → chunks → EmbeddingService → Vector(1536) على document_chunks
-Ask → embed question → similarity_search(workspace) → prompt + sources → LiteLLM complete
-     → save user/assistant messages + citations
+Ask → عضوية Workspace → حفظ رسالة المستخدم
+    → thread_id → LangGraph retrieve/generate → checkpoint
+    → حفظ جواب المساعد + citations
 ```
 
 ### الملفات الأساسية
 | الملف | الدور |
 |------|--------|
-| `app/services/llm_client.py` | بوابة embeddings + completion (LiteLLM / mock) |
+| `app/services/llm/service.py` | بوابة embeddings + completion |
+| `app/services/llm/config.py` | حل نموذج الـ Workspace |
 | `app/services/embedding_service.py` | تضمين chunks بعد الرفع |
 | `app/services/rag_service.py` | ask flow + صلاحيات |
+| `app/core/langgraph/graph.py` | `LangGraphAgent` |
+| `app/core/langgraph/rag/` | state + nodes + compile |
+| `app/core/prompts/rag.py` | موجه RAG وحد نافذة الذاكرة |
 | `app/repositories/chunk_repository.py` | تحديث embeddings + cosine search |
 | `app/repositories/conversation_repository.py` | محادثات/رسائل |
 | `app/models/conversation.py` | جداول conversations + messages |
-| `app/api/routes/conversations.py` | endpoints |
+| `app/api/v1/conversations.py` | endpoints |
 | `alembic/...0004_phase3...` | extension vector + عمود embedding + جداول الشات |
+| `alembic/...0005_workspace_llm_settings...` | إعدادات النموذج لكل مساحة |
 
 ### Endpoints
 - `POST /workspaces/{id}/conversations`
@@ -593,15 +646,27 @@ Ask → embed question → similarity_search(workspace) → prompt + sources →
 3. الاسترجاع معزول بـ `workspace_id` + مستندات `ready` فقط
 4. لا استدعاء مزوّد من الـ routes أبدًا — فقط عبر `LLMClient`
 5. `LLM_MOCK_MODE` للـ CI/المحلي بدون فاتورة
+6. حالة الرسم في checkpoints؛ سجل الواجهة في `messages`
+7. `thread_id` = `ws:{workspace_id}:user:{user_id}:conv:{conversation_id}`
 
 ### درس ظهر أثناء التنفيذ
 - صورة الـ API القديمة لم تكن تحتوي `pgvector` → التطبيق يسقط عند import النموذج؛ الحل الدائم: إعادة بناء الصورة من `requirements.txt` المحدَّث.
 - تعارض `UPLOAD_DIR` بين ملفات الاختبار → `tests/conftest.py` موحّد + `get_settings().upload_dir`.
 
 ### نتيجة التحقق
-- Migration: `0004_phase3 (head)`
-- اختبارات: `7 passed` (تشمل ask + citations + عزل 403 لغير العضو)
-- `/health` = ok على Docker
+- Migration الحالية: `0005_workspace_llm_settings` بعد `0004_phase3`
+- اختبارات: المسارات الحرجة تشمل ask + citations + عزل 403 + ذاكرة الخيط
+- `/health` = ok
+
+### طبقة Agent Runtime بعد المرحلة 3
+قبل المرحلة 4 ثبّتنا أساس تشغيل الوكيل دون نسخ قالب الجلسات فوق منتج مرشد:
+- `app/core/langgraph`: `LangGraphAgent` + checkpointer + RAG graph + سجل أدوات فارغ
+- `app/core/prompts`: قوالب RAG
+- `app/api/v1`: مسارات HTTP مع الإبقاء على العقود العامة (`/auth`, `/workspaces`)
+- `app/services/llm`: البوابة والسجل وإعدادات المساحة
+- `app/services/memory.py`: جسر سجل المنتج إلى رسائل LangGraph عند فراغ الـ checkpoint
+- ذاكرة قصيرة المدى عبر PostgresSaver
+- المتابعة داخل نفس المحادثة تستخدم الدور السابق في الاسترجاع ونافذة آخر الرسائل في التوليد
 
 ---
 
@@ -621,9 +686,10 @@ Ask → embed question → similarity_search(workspace) → prompt + sources →
 
 ## الخطوة التالية
 
-**المرحلة 4 — Advanced RAG**
+**المرحلة 4 — Knowledge Plane للوكيل**
 
 عند البدء:
-1. نشرح Hybrid (dense + BM25) + RRF + rerank + refusal بأسلوب السنيور
-2. نرفع جودة الاسترجاع فوق الـ cosine البحث الحالي
-3. نوثّق التنفيذ في القسم ب
+1. نشرح Hybrid (dense + BM25) + RRF + rerank + refusal كطبقة معرفة للوكيل، لا كسكربت RAG منفصل
+2. نرفع جودة عقدة `retrieve` الحالية ونضيف قرار الرفض وأثر الاسترجاع
+3. نبقي العزل والصلاحيات في الخدمة، والرسم ينفّذ فقط
+4. نوثّق التنفيذ في القسم ب

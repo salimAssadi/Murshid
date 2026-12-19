@@ -3,8 +3,8 @@
 from sqlalchemy.orm import Session
 
 from app.repositories.chunk_repository import ChunkRepository
-from app.services.llm_client import LLMClient
-from app.services.llm_config_service import LlmConfigService
+from app.services.llm.config import LlmConfigService
+from app.services.llm.service import LLMClient
 
 
 class EmbeddingService:

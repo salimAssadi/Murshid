@@ -65,3 +65,17 @@ def test_rag_ask_with_citations_and_isolation() -> None:
         json={"question": "Should fail"},
     )
     assert denied.status_code == 403
+
+    follow_up = client.post(
+        f"/workspaces/{workspace_id}/conversations/{conversation_id}/messages",
+        headers=owner,
+        json={"question": "Who must approve vacation requests?"},
+    )
+    assert follow_up.status_code == 201, follow_up.text
+    history = client.get(
+        f"/workspaces/{workspace_id}/conversations/{conversation_id}/messages",
+        headers=owner,
+    )
+    assert history.status_code == 200, history.text
+    roles = [item["role"] for item in history.json()]
+    assert roles == ["user", "assistant", "user", "assistant"]

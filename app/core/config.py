@@ -60,6 +60,8 @@ class Settings(BaseSettings):
     rag_top_k: int = 5
     # When true: deterministic fake embeddings/answers (for tests / offline)
     llm_mock_mode: bool = False
+    # postgres = durable short-term memory; memory = process RAM (tests)
+    agent_checkpoint_backend: str = "postgres"
 
 
 @lru_cache

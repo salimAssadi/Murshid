@@ -2,6 +2,8 @@
 
 This file provides essential information for AI coding agents working on this project. It contains project-specific details, conventions, and guidelines that complement the README.
 
+Frontend skills live in `.agents/skills/`. Use `kiranism-shadcn-dashboard` for dashboard pages, tables, forms, and navigation. Backend and LangChain skills live at the repo root in `.agents/skills/`.
+
 ---
 
 ## Project Overview

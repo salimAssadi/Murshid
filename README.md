@@ -1,8 +1,8 @@
 # Murshid
 
-Enterprise Knowledge Copilot — منتج تعليمي + محفظة مهنية، يُبنى على مراحل.
+Enterprise Knowledge Agent — منتج تعليمي + محفظة مهنية، يُبنى على مراحل.
 
-**المرحلة الحالية: 3 — Basic RAG Chat**  
+**المرحلة الحالية: 3 مكتملة + أساس Agent Runtime — التالية: 4 Knowledge Plane**  
 **التطوير اليومي: محلي** (venv + uvicorn) · **وقت الإطلاق: Docker Compose**
 
 توثيق كل المراحل وشرح المنجز منها: [`PHASES.md`](./PHASES.md)
@@ -36,7 +36,11 @@ Enterprise Knowledge Copilot — منتج تعليمي + محفظة مهنية،
 - Embeddings عبر OpenAI SDK + تخزين `Vector(1536)` (pgvector)
 - محادثات RAG مع citations معزولة بـ workspace
 - بوابة واحدة: `LLMClient` — و`LLM_MOCK_MODE` للاختبار دون مزوّد
-- Migration: `0004_phase3`
+- Agent Runtime: LangGraph checkpointer + `thread_id` لذاكرة المحادثة قصيرة المدى
+- هيكل المجلدات: `api/v1` · `core/langgraph` · `core/prompts` · `services/llm`
+- Migration: `0004_phase3` ثم `0005_workspace_llm_settings`
+
+المتبقي للوكيل المؤسسي: المرحلة 4 لجودة الاسترجاع والرفض، ثم المرحلة 5 للذاكرة الطويلة والأدوات والموافقة. التفاصيل في [`PHASES.md`](./PHASES.md).
 
 ---
 
@@ -68,6 +72,27 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```powershell
 docker compose up --build
 ```
+
+---
+
+## هيكل الخلفية
+
+```text
+app/
+  api/v1/                 # مسارات HTTP
+  core/
+    langgraph/            # LangGraphAgent + checkpoint + RAG graph + tools
+    prompts/              # قوالب الموجهات
+  models/                 # جداول SQLAlchemy
+  schemas/                # عقود الطلب/الاستجابة
+  repositories/           # الوصول لقاعدة البيانات
+  services/
+    llm/                  # بوابة النموذج + السجل + إعدادات Workspace
+    memory.py             # جسر سجل المنتج إلى ذاكرة الخيط
+  utils/
+```
+
+المسارات العامة بقيت كما هي (`/auth`, `/workspaces`, `/health`) حتى لا ينكسر عقد الـ BFF.
 
 ---
 
@@ -104,6 +129,7 @@ docker compose down -v             # إيقاف + حذف volume (حذر!)
 - `0002_phase1` → workspace_members + users.is_active  
 - `0003_phase2` → documents + document_chunks  
 - `0004_phase3` → pgvector embeddings + conversations/messages  
+- `0005_workspace_llm_settings` → إعدادات النموذج لكل Workspace  
 
 
 ### أوامر الميقريشن داخل Docker (الموصى به)
@@ -267,7 +293,7 @@ EMBEDDING_MODEL=openai/text-embedding-3-small
 | `.env` | مفاتيح + `*_API_BASE` + افتراضيات |
 | `workspace_llm_settings` | model / top_k / `api_base` / optional `api_key` |
 | `LlmConfigService` | يدمج DB ← env |
-| `LLMClient` | يمرّر `base_url` + `api_key` إلى OpenAI SDK / LangChain |
+| `app/services/llm/service.py` | يمرّر `base_url` + `api_key` إلى OpenAI SDK / LangChain |
 
 ```http
 GET  /llm/providers
@@ -360,9 +386,9 @@ pytest -q
 | 0 | الهيكل + Alembic baseline |
 | 1 | Auth + Workspaces + RBAC |
 | 2 | Document ingestion |
-| 3 | Basic RAG chat (أنت هنا ✅) |
-| 4 | Advanced RAG (hybrid + rerank + refusal) |
-| 5 | Agents + MCP |
+| 3 | Basic RAG + أساس Agent Runtime (مكتملة ✅) |
+| 4 | Knowledge Plane: hybrid + rerank + refusal + traces |
+| 5 | وكيل مؤسسي: Store + أدوات + موافقة + MCP |
 | 6 | Evals + cost + observability |
 | 7 | تلميع + منتج جاهز للعرض |
 
@@ -375,5 +401,7 @@ pytest -q
 3. الأسرار في `.env` فقط (لا تُرفع إلى Git)  
 4. Routes رفيعة — المنطق في Services — SQL في Repositories  
 5. عزل بيانات الـ Workspace إلزامي في كل مسار RAG  
-6. استدعاءات الـ LLM عبر `LLMClient` فقط — لا SDK مزوّد في الـ routes  
+6. استدعاءات الـ LLM عبر `LLMClient` فقط — لا SDK مزوّد في الـ routes
+7. حالة الرسم القابلة للحفظ تعيش في LangGraph checkpoints؛ سجل الواجهة يبقى في جدول `messages`
+8. التبعيات الحية (`LLMClient`, المستودع, هوية المستأجر) تُمرَّر عبر runtime context  
 
