@@ -280,11 +280,14 @@ OpenAI-compatible (vLLM / LocalAI / …) حسب [التوثيق](https://docs.li
 
 ```json
 {
-  "llm_model": "openai/mistral",
-  "api_base": "http://127.0.0.1:8001/v1",
+  "llm_model": "ag/gemini-2.5-flash-lite",
+  "embedding_model": "ag/gemini-embedding-001",
+  "api_base": "http://127.0.0.1:20128/v1",
   "api_key": "sk-local-or-dummy"
 }
 ```
+
+احفظ وأرسل اسم النموذج كما تعرضه البوابة: `ag/gemini-2.5-flash-lite`. Murshid يضيف بادئة LiteLLM الداخلية `openai/` فقط أثناء الاستدعاء، ثم يحذفها LiteLLM قبل الطلب. 9router يستلم `model: ag/gemini-2.5-flash-lite`. التضمين على نفس البوابة: `ag/gemini-embedding-001` مع `EMBEDDING_DIMENSIONS=1536`.
 
 LiteLLM Proxy حسب [التوثيق](https://docs.litellm.ai/docs/providers/litellm_proxy):
 
@@ -295,6 +298,16 @@ LiteLLM Proxy حسب [التوثيق](https://docs.litellm.ai/docs/providers/lit
   "api_key": "sk-proxy-key"
 }
 ```
+
+تضمين Google عبر LiteLLM:
+
+```env
+GEMINI_API_KEY=your-google-ai-studio-key
+EMBEDDING_MODEL=gemini/gemini-embedding-001
+EMBEDDING_DIMENSIONS=1536
+```
+
+لا يوجد نموذج Google باسم embedding lite. المسار المباشر: `gemini/gemini-embedding-001` مع `GEMINI_API_KEY` و1536 بعد. مسار البوابة OpenAI-compatible: `ag/gemini-embedding-001` مع نفس `api_base` ومفتاح المساحة.
 
 `LLM_MOCK_MODE=true` للتطوير بدون فاتورة.
 

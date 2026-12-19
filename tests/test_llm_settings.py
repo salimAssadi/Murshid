@@ -33,6 +33,11 @@ def test_provider_catalog_models_and_workspace_override() -> None:
     assert by_id["litellm_proxy"]["env_key"] == "LITELLM_PROXY_API_KEY"
     assert by_id["openai"]["chat_models"]
     assert by_id["openai"]["env_key"] == "OPENAI_API_KEY"
+    assert "gemini/gemini-embedding-001" in by_id["gemini"]["embedding_models"]
+    assert "gemini/gemini-embedding-2" in by_id["gemini"]["embedding_models"]
+    assert "ag/gemini-2.5-flash-lite" in by_id["openai_compatible"]["chat_models"]
+    assert "ag/gemini-embedding-001" in by_id["openai_compatible"]["embedding_models"]
+    assert "openai/ag/gemini-2.5-flash-lite" not in by_id["openai_compatible"]["chat_models"]
 
     models = client.get("/llm/models", headers=owner)
     assert models.status_code == 200, models.text
@@ -41,6 +46,19 @@ def test_provider_catalog_models_and_workspace_override() -> None:
 
     chat_only = client.get("/llm/models?kind=chat", headers=owner)
     assert all(m["kind"] == "chat" for m in chat_only.json())
+
+    embedding_only = client.get("/llm/models?kind=embedding", headers=owner)
+    assert embedding_only.status_code == 200, embedding_only.text
+    assert any(
+        item["model"] == "gemini/gemini-embedding-001" for item in embedding_only.json()
+    )
+    assert any(
+        item["model"] == "ag/gemini-embedding-001" for item in embedding_only.json()
+    )
+    assert all(
+        item["model"] != "ag/gemini-2.5-flash-lite" for item in embedding_only.json()
+    )
+    assert all(not item["model"].startswith("openai/ag/") for item in embedding_only.json())
 
     ws = client.post("/workspaces", headers=owner, json={"name": "LLM Prefs"})
     assert ws.status_code == 201, ws.text
@@ -135,6 +153,30 @@ def test_litellm_proxy_requires_base_and_key() -> None:
     assert ok.json()["has_api_key"] is True
 
 
+def test_save_gemini_embedding_model() -> None:
+    owner = _auth_headers(f"llm-gemini-embed-{uuid4().hex[:8]}@example.com")
+    ws = client.post("/workspaces", headers=owner, json={"name": "Gemini Embed"})
+    workspace_id = ws.json()["id"]
+
+    updated = client.patch(
+        f"/workspaces/{workspace_id}/llm-settings",
+        headers=owner,
+        json={
+            "llm_model": "ag/gemini-2.5-flash-lite",
+            "embedding_model": "gemini/gemini-embedding-001",
+            "embedding_dimensions": 1536,
+            "api_base": "http://127.0.0.1:20128/v1",
+            "api_key": "sk-local-dummy",
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    body = updated.json()
+    assert body["embedding_model"] == "gemini/gemini-embedding-001"
+    assert body["embedding_provider"] == "gemini"
+    assert body["llm_model"] == "ag/gemini-2.5-flash-lite"
+    assert body["chat_provider"] == "openai_compatible"
+
+
 def test_reject_unknown_provider() -> None:
     owner = _auth_headers(f"llm-bad-{uuid4().hex[:8]}@example.com")
     ws = client.post("/workspaces", headers=owner, json={"name": "Bad Provider"})
@@ -146,3 +188,81 @@ def test_reject_unknown_provider() -> None:
         json={"llm_model": "unknownvendor/foo"},
     )
     assert bad.status_code == 400
+
+
+def test_openai_compatible_rewrites_gateway_model_id() -> None:
+    owner = _auth_headers(f"llm-gateway-{uuid4().hex[:8]}@example.com")
+    ws = client.post("/workspaces", headers=owner, json={"name": "Gateway"})
+    workspace_id = ws.json()["id"]
+
+    rejected = client.patch(
+        f"/workspaces/{workspace_id}/llm-settings",
+        headers=owner,
+        json={"llm_model": "ag/gemini-4-hydrogen-medium"},
+    )
+    assert rejected.status_code == 400
+
+    updated = client.patch(
+        f"/workspaces/{workspace_id}/llm-settings",
+        headers=owner,
+        json={
+            "llm_model": "ag/gemini-4-hydrogen-medium",
+            "embedding_model": "openai/text-embedding-3-small",
+            "api_base": "http://127.0.0.1:20128/v1",
+            "api_key": "sk-local-dummy",
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    body = updated.json()
+    assert body["llm_model"] == "ag/gemini-4-hydrogen-medium"
+    assert body["chat_provider"] == "openai_compatible"
+    assert body["api_base"] == "http://127.0.0.1:20128/v1"
+
+    catalog = client.get("/llm/models?kind=chat", headers=owner)
+    assert catalog.status_code == 200, catalog.text
+    assert any(
+        item["model"] == "ag/gemini-4-hydrogen-medium" for item in catalog.json()
+    )
+    assert any(
+        item["model"] == "ag/gemini-2.5-flash-lite" for item in catalog.json()
+    )
+    assert all(not item["model"].startswith("openai/ag/") for item in catalog.json())
+
+    wrapped = client.patch(
+        f"/workspaces/{workspace_id}/llm-settings",
+        headers=owner,
+        json={"llm_model": "openai/ag/gemini-2.5-flash-lite"},
+    )
+    assert wrapped.status_code == 200, wrapped.text
+    assert wrapped.json()["llm_model"] == "ag/gemini-2.5-flash-lite"
+
+
+def test_openai_compatible_gateway_embedding_rewrite() -> None:
+    owner = _auth_headers(f"llm-gateway-embed-{uuid4().hex[:8]}@example.com")
+    ws = client.post("/workspaces", headers=owner, json={"name": "Gateway Embed"})
+    workspace_id = ws.json()["id"]
+
+    updated = client.patch(
+        f"/workspaces/{workspace_id}/llm-settings",
+        headers=owner,
+        json={
+            "llm_model": "ag/gemini-2.5-flash-lite",
+            "embedding_model": "ag/gemini-embedding-001",
+            "embedding_dimensions": 1536,
+            "api_base": "http://127.0.0.1:20128/v1",
+            "api_key": "sk-local-dummy",
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    body = updated.json()
+    assert body["llm_model"] == "ag/gemini-2.5-flash-lite"
+    assert body["embedding_model"] == "ag/gemini-embedding-001"
+    assert body["chat_provider"] == "openai_compatible"
+    assert body["embedding_provider"] == "openai_compatible"
+
+    embeddings = client.get("/llm/models?kind=embedding", headers=owner)
+    assert any(
+        item["model"] == "ag/gemini-embedding-001"
+        and item["provider_id"] == "openai_compatible"
+        for item in embeddings.json()
+    )

@@ -16,10 +16,11 @@ from app.core.exceptions import ForbiddenError, NotFoundError, ValidationAppErro
 from app.core.llm_runtime import (
     LITELLM_PREFIXES,
     LlmRuntimeConfig,
-    PROVIDER_CATALOG,
+    catalog_provider_id,
+    is_gateway_model_id,
     list_model_catalog,
     list_provider_catalog,
-    provider_id_from_model,
+    public_model_id,
     spec_for_model_prefix,
 )
 from app.models.enums import WorkspaceRole, role_at_least
@@ -52,8 +53,8 @@ class LlmConfigService:
         api_base = row.api_base or self._env_api_base_for_model(row.llm_model)
         api_key = row.api_key or self._env_api_key_for_model(row.llm_model)
         return LlmRuntimeConfig(
-            llm_model=row.llm_model,
-            embedding_model=row.embedding_model,
+            llm_model=public_model_id(row.llm_model),
+            embedding_model=public_model_id(row.embedding_model),
             embedding_dimensions=row.embedding_dimensions,
             rag_top_k=row.rag_top_k,
             mock_mode=self.settings.llm_mock_mode,
@@ -70,8 +71,11 @@ class LlmConfigService:
         self._require_membership(actor, workspace_id)
         row = self.llm_settings.get(workspace_id)
         cfg = self.resolve_for_workspace(workspace_id)
-        prefix = provider_id_from_model(cfg.llm_model)
-        spec = spec_for_model_prefix(prefix)
+        chat_provider = catalog_provider_id(cfg.llm_model, cfg.api_base)
+        embedding_provider = catalog_provider_id(cfg.embedding_model, cfg.api_base)
+        spec = spec_for_model_prefix(
+            "openai" if chat_provider == "openai_compatible" else chat_provider
+        )
         return WorkspaceLlmSettingsResponse(
             workspace_id=workspace_id,
             llm_model=cfg.llm_model,
@@ -80,8 +84,8 @@ class LlmConfigService:
             rag_top_k=cfg.rag_top_k,
             mock_mode=cfg.mock_mode,
             source=cfg.source,
-            chat_provider=prefix,
-            embedding_provider=provider_id_from_model(cfg.embedding_model),
+            chat_provider=chat_provider,
+            embedding_provider=embedding_provider,
             api_base=cfg.api_base,
             has_api_key=bool(row and row.api_key) or bool(cfg.api_key),
             resolved_env_key=spec.env_key if spec else None,
@@ -126,8 +130,11 @@ class LlmConfigService:
         else:
             api_key = row.api_key if row is not None else None
 
-        self._validate_model(llm_model, kind="chat")
-        self._validate_model(embedding_model, kind="embedding")
+        llm_model = public_model_id(llm_model)
+        embedding_model = public_model_id(embedding_model)
+
+        self._validate_model(llm_model, kind="chat", api_base=api_base)
+        self._validate_model(embedding_model, kind="embedding", api_base=api_base)
         self._validate_endpoint(llm_model, api_base=api_base, api_key=api_key)
 
         if embedding_dimensions not in self.SUPPORTED_EMBEDDING_DIMENSIONS:
@@ -186,9 +193,10 @@ class LlmConfigService:
 
     def _defaults(self, *, source: str) -> LlmRuntimeConfig:
         model = self.settings.llm_model
+        api_base = self._env_api_base_for_model(model)
         return LlmRuntimeConfig(
-            llm_model=model,
-            embedding_model=self.settings.embedding_model,
+            llm_model=public_model_id(model),
+            embedding_model=public_model_id(self.settings.embedding_model),
             embedding_dimensions=self.settings.embedding_dimensions,
             rag_top_k=self.settings.rag_top_k,
             mock_mode=self.settings.llm_mock_mode,
@@ -197,13 +205,28 @@ class LlmConfigService:
             api_key=self._env_api_key_for_model(model),
         )
 
-    def _validate_model(self, model: str, *, kind: str) -> None:
-        if not model or "/" not in model:
+    def _validate_model(
+        self,
+        model: str,
+        *,
+        kind: str,
+        api_base: str | None = None,
+    ) -> None:
+        if not model:
+            raise ValidationAppError(f"Invalid {kind} model '{model}'.")
+        if is_gateway_model_id(model):
+            if not api_base:
+                raise ValidationAppError(
+                    f"Gateway {kind} model '{model}' requires api_base "
+                    "(OpenAI-compatible URL such as http://127.0.0.1:20128/v1)."
+                )
+            return
+        if "/" not in model:
             raise ValidationAppError(
                 f"Invalid {kind} model '{model}'. Use provider/model "
                 "(example: openai/gpt-4o-mini or litellm_proxy/my-model)."
             )
-        prefix = provider_id_from_model(model)
+        prefix = model.split("/", 1)[0].strip().lower()
         if prefix not in LITELLM_PREFIXES:
             raise ValidationAppError(
                 f"Unknown LiteLLM prefix '{prefix}'. "
@@ -217,13 +240,19 @@ class LlmConfigService:
         api_base: str | None,
         api_key: str | None,
     ) -> None:
-        prefix = provider_id_from_model(model)
+        public = public_model_id(model)
+        prefix = public.split("/", 1)[0].strip().lower() if "/" in public else "openai"
+        gateway = is_gateway_model_id(public)
         # OpenAI-compatible / proxy need a base URL either on workspace or env.
-        needs_base = prefix in {"litellm_proxy"} or (
+        needs_base = gateway or prefix in {"litellm_proxy"} or (
             prefix == "openai"
             and api_base is not None
             and "api.openai.com" not in (api_base or "")
         )
+        if gateway and not (api_base or "").strip():
+            raise ValidationAppError(
+                "OpenAI-compatible gateway models require api_base."
+            )
         # litellm_proxy always needs a base
         if prefix == "litellm_proxy":
             resolved_base = api_base or self._env_api_base_for_model(model)
@@ -235,7 +264,7 @@ class LlmConfigService:
 
         # If caller explicitly uses custom openai base without key anywhere — warn soft:
         # LiteLLM requires a key; allow env or workspace.
-        if prefix in {"openai", "litellm_proxy"}:
+        if gateway or prefix in {"openai", "litellm_proxy"}:
             resolved_key = api_key or self._env_api_key_for_model(model)
             resolved_base = api_base or self._env_api_base_for_model(model)
             if resolved_base and not resolved_key and not self.settings.llm_mock_mode:
@@ -249,7 +278,10 @@ class LlmConfigService:
         _ = needs_base
 
     def _env_api_key_for_model(self, model: str) -> str | None:
-        prefix = provider_id_from_model(model)
+        public = public_model_id(model)
+        prefix = "openai" if is_gateway_model_id(public) else (
+            public.split("/", 1)[0].strip().lower() if "/" in public else "openai"
+        )
         spec = spec_for_model_prefix(prefix)
         if spec is None or spec.env_key is None:
             return None
@@ -264,7 +296,10 @@ class LlmConfigService:
         return mapping.get(spec.env_key) or os.environ.get(spec.env_key) or None
 
     def _env_api_base_for_model(self, model: str) -> str | None:
-        prefix = provider_id_from_model(model)
+        public = public_model_id(model)
+        prefix = "openai" if is_gateway_model_id(public) else (
+            public.split("/", 1)[0].strip().lower() if "/" in public else "openai"
+        )
         spec = spec_for_model_prefix(prefix)
         if spec is None or spec.env_api_base_key is None:
             return None

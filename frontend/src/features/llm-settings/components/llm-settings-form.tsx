@@ -11,6 +11,16 @@ import { llmQueries } from '../api/queries';
 import { updateWorkspaceLlmSettings } from '../api/service';
 import { llmSettingsSchema } from '../schemas/settings';
 
+function withCurrentModel(
+  options: { value: string; label: string }[],
+  current: string
+): { value: string; label: string }[] {
+  if (!current || options.some((item) => item.value === current)) {
+    return options;
+  }
+  return [{ value: current, label: current }, ...options];
+}
+
 type SavePayload = {
   llm_model: string;
   embedding_model: string;
@@ -41,14 +51,20 @@ export function LlmSettingsForm({ workspaceId }: { workspaceId: number }) {
   });
 
   const settings = settingsQuery.data;
-  const chatOptions = chatModelsQuery.data.map((item) => ({
-    value: item.model,
-    label: item.model
-  }));
-  const embeddingOptions = embeddingModelsQuery.data.map((item) => ({
-    value: item.model,
-    label: item.model
-  }));
+  const chatOptions = withCurrentModel(
+    chatModelsQuery.data.map((item) => ({
+      value: item.model,
+      label: item.model
+    })),
+    settings.llm_model
+  );
+  const embeddingOptions = withCurrentModel(
+    embeddingModelsQuery.data.map((item) => ({
+      value: item.model,
+      label: item.model
+    })),
+    settings.embedding_model
+  );
 
   return (
     <LlmSettingsFields

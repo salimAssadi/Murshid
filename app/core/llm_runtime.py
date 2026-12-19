@@ -58,21 +58,27 @@ PROVIDER_CATALOG: dict[str, ProviderSpec] = {
         env_key="OPENAI_API_KEY",
         env_api_base_key="OPENAI_API_BASE",
         chat_models=(
-            "openai/mistral",
-            "openai/llama3.2",
-            "openai/qwen2.5",
-            "openai/GPT-J",
+            "mistral",
+            "llama3.2",
+            "qwen2.5",
+            "GPT-J",
+            "ag/gemini-2.5-flash-lite",
             "ag/gemini-4-hydrogen-medium",
         ),
         embedding_models=(
-            "openai/nomic-embed-text",
-            "openai/GPT-J",
+            "nomic-embed-text",
+            "GPT-J",
+            "ag/gemini-embedding-001",
         ),
         requires_api_base=True,
         supports_custom_api_base=True,
         docs_url="https://docs.litellm.ai/docs/providers/openai_compatible",
         notes=(
-            "Use openai/<model> + api_base (include /v1 if needed). "
+            "Store and send the gateway model id as-is, for example "
+            "ag/gemini-2.5-flash-lite, together with api_base. "
+            "Murshid adds the LiteLLM openai/ routing prefix only on the "
+            "internal call; 9router still receives ag/gemini-2.5-flash-lite. "
+            "Embeddings on the same gateway: ag/gemini-embedding-001. "
             "LiteLLM always wants an api_key; some servers accept a dummy value."
         ),
     ),
@@ -116,9 +122,19 @@ PROVIDER_CATALOG: dict[str, ProviderSpec] = {
         chat_models=(
             "gemini/gemini-2.0-flash",
             "gemini/gemini-2.5-flash",
+            "gemini/gemini-2.5-flash-lite",
             "gemini/gemini-2.5-pro",
         ),
+        embedding_models=(
+            "gemini/gemini-embedding-001",
+            "gemini/gemini-embedding-2",
+        ),
         docs_url="https://docs.litellm.ai/docs/providers/gemini",
+        notes=(
+            "Google has no embedding model named lite. "
+            "Use gemini/gemini-embedding-001 for text RAG; "
+            "request 1536 dimensions to match Murshid pgvector."
+        ),
     ),
     "groq": ProviderSpec(
         id="groq",
@@ -191,6 +207,61 @@ def provider_id_from_model(model: str) -> str:
     if "/" in model:
         return model.split("/", 1)[0].strip().lower()
     return "openai"
+
+
+def public_model_id(model: str) -> str:
+    """Return the id shown to users and stored in workspace settings.
+
+    Older rows may still contain the LiteLLM wrapper ``openai/ag/...``.
+    Strip that wrapper so the catalog, UI, and gateway all use ``ag/...``.
+    Official OpenAI ids such as ``openai/gpt-4o-mini`` stay unchanged.
+    """
+    cleaned = model.strip()
+    if not cleaned.lower().startswith("openai/"):
+        return cleaned
+    rest = cleaned.split("/", 1)[1].strip()
+    if "/" not in rest:
+        return cleaned
+    inner_prefix = rest.split("/", 1)[0].strip().lower()
+    if inner_prefix in LITELLM_PREFIXES:
+        return cleaned
+    return rest
+
+
+def catalog_provider_id(model: str, api_base: str | None = None) -> str:
+    """Provider badge for a stored model id."""
+    public = public_model_id(model)
+    prefix = provider_id_from_model(public) if "/" in public else ""
+    if prefix in LITELLM_PREFIXES:
+        spec = spec_for_model_prefix(prefix)
+        return spec.id if spec else prefix
+    return "openai_compatible"
+
+
+def is_gateway_model_id(model: str) -> bool:
+    public = public_model_id(model)
+    if not public:
+        return False
+    if "/" not in public:
+        return True
+    return provider_id_from_model(public) not in LITELLM_PREFIXES
+
+
+def normalize_litellm_model(model: str, api_base: str | None) -> str:
+    """Map a gateway model id onto a LiteLLM provider/model string.
+
+    LiteLLM treats the first path segment as the provider. Custom OpenAI-compatible
+    gateways often expose ids such as ``ag/gemini-2.5-flash-lite``. With an
+    api_base those ids are called as ``openai/<gateway-id>`` so LiteLLM
+    strips only the ``openai/`` prefix and forwards the original id.
+    Known LiteLLM prefixes are left unchanged.
+    """
+    cleaned = public_model_id(model)
+    if not cleaned or not api_base:
+        return cleaned
+    if "/" in cleaned and provider_id_from_model(cleaned) in LITELLM_PREFIXES:
+        return cleaned
+    return f"openai/{cleaned}"
 
 
 def list_provider_catalog() -> list[ProviderSpec]:
