@@ -1,4 +1,4 @@
-"""Phase 3 basic RAG tests (LiteLLM mock mode)."""
+"""Phase 3 basic RAG tests (mock mode, LangGraph retrieve/generate)."""
 
 from uuid import uuid4
 

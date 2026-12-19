@@ -1,0 +1,53 @@
+{
+  "skills": {
+    "langchain-agent-experiments": {
+      "commit": "0bcf6cae1656b34312d653cbed319982fee79e46",
+      "computedHash": "1a3b8bf2f9f9b91fc933cf368017df814385a1b312aea7d198eb837bea4fb5d2",
+      "installMode": "copy",
+      "skillPath": "skills/langchain-agent-experiments/SKILL.md",
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    },
+    "langchain-agent-monitoring": {
+      "commit": "0bcf6cae1656b34312d653cbed319982fee79e46",
+      "computedHash": "90e5f1fa07e2760aea87698b54d4a91c376feb2d4cc20cfb6b8d5184066f8e01",
+      "installMode": "copy",
+      "skillPath": "skills/langchain-agent-monitoring/SKILL.md",
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    },
+    "langchain-agent-tracing": {
+      "commit": "0bcf6cae1656b34312d653cbed319982fee79e46",
+      "computedHash": "3ec50e41ce2d069fe688a02c4a797c348889a64911af81110ec1818e99b269e2",
+      "installMode": "copy",
+      "skillPath": "skills/langchain-agent-tracing/SKILL.md",
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    },
+    "langchain-build-agent": {
+      "commit": "0bcf6cae1656b34312d653cbed319982fee79e46",
+      "computedHash": "478cafe1002876cce96db7151995b923131177501e3cfcb38f1f11754521eee1",
+      "installMode": "copy",
+      "skillPath": "skills/langchain-build-agent/SKILL.md",
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    },
+    "langchain-eval-engineering": {
+      "commit": "0bcf6cae1656b34312d653cbed319982fee79e46",
+      "computedHash": "53ba6994ffa2b273f6aa8a30d64a62bbb214fbdd36e02911320b6dc3a3fa835b",
+      "installMode": "copy",
+      "skillPath": "skills/langchain-eval-engineering/SKILL.md",
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    },
+    "langchain-managed-agents": {
+      "commit": "0bcf6cae1656b34312d653cbed319982fee79e46",
+      "computedHash": "c285cf1dc2f7efb40732ff110dc30b6322f3ab72cb830cbb159fa07223305953",
+      "installMode": "copy",
+      "skillPath": "skills/langchain-managed-agents/SKILL.md",
+      "source": "langchain-ai/langchain-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

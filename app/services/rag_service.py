@@ -1,8 +1,9 @@
-"""RAG ask flow: retrieve workspace chunks then generate via LiteLLM."""
+"""RAG ask flow: LangGraph retrieve → generate, with workspace isolation."""
 
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ForbiddenError, NotFoundError, ValidationAppError
+from app.graphs.rag import build_rag_graph
 from app.models.enums import WorkspaceRole, role_at_least
 from app.models.user import User
 from app.repositories.chunk_repository import ChunkRepository
@@ -11,7 +12,6 @@ from app.repositories.workspace_repository import WorkspaceRepository
 from app.schemas.chat import (
     AskRequest,
     AskResponse,
-    CitationResponse,
     ConversationResponse,
     MessageResponse,
 )
@@ -94,53 +94,15 @@ class RagService:
 
         runtime = self.llm_config.resolve_for_workspace(workspace_id)
         llm = LLMClient(runtime)
-
-        query_embedding = llm.embed_texts([question])[0]
-        retrieved = self.chunks.similarity_search(
+        graph = build_rag_graph(
+            llm=llm,
+            chunks=self.chunks,
             workspace_id=workspace_id,
-            query_embedding=query_embedding,
             top_k=runtime.rag_top_k,
         )
-
-        citations = [
-            CitationResponse(
-                chunk_id=chunk.id,
-                document_id=chunk.document_id,
-                filename=chunk.document.filename if chunk.document else "unknown",
-                page_number=chunk.page_number,
-                snippet=chunk.content[:280],
-            )
-            for chunk in retrieved
-        ]
-
-        context_blocks: list[str] = []
-        for index, chunk in enumerate(retrieved, start=1):
-            filename = chunk.document.filename if chunk.document else "unknown"
-            page = f", page {chunk.page_number}" if chunk.page_number else ""
-            context_blocks.append(
-                f"[{index}] ({filename}{page})\n{chunk.content}"
-            )
-        context = "\n\n".join(context_blocks) if context_blocks else "No sources found."
-
-        system_prompt = (
-            "You are Murshid, an enterprise knowledge assistant. "
-            "Answer ONLY using the provided sources. "
-            "Cite sources with [n] markers. "
-            "If the sources are insufficient, say you don't have enough information "
-            "in the current documents."
-        )
-        user_prompt = (
-            f"Sources:\n{context}\n\n"
-            f"Question: {question}\n\n"
-            "Answer in the same language as the question when possible."
-        )
-
-        completion = llm.complete(
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ]
-        )
+        graph_output = graph.invoke({"question": question})
+        citations = graph_output["citations"]
+        completion = graph_output["completion"]
 
         assistant = self.conversations.add_message(
             conversation_id=conversation.id,

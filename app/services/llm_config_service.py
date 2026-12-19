@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.exceptions import ForbiddenError, NotFoundError, ValidationAppError
 from app.core.llm_runtime import (
-    LITELLM_PREFIXES,
+    PROVIDER_PREFIXES,
     LlmRuntimeConfig,
     catalog_provider_id,
     is_gateway_model_id,
@@ -227,10 +227,10 @@ class LlmConfigService:
                 "(example: openai/gpt-4o-mini or litellm_proxy/my-model)."
             )
         prefix = model.split("/", 1)[0].strip().lower()
-        if prefix not in LITELLM_PREFIXES:
+        if prefix not in PROVIDER_PREFIXES:
             raise ValidationAppError(
-                f"Unknown LiteLLM prefix '{prefix}'. "
-                f"Supported: {', '.join(sorted(LITELLM_PREFIXES))}"
+                f"Unknown provider prefix '{prefix}'. "
+                f"Supported: {', '.join(sorted(PROVIDER_PREFIXES))}"
             )
 
     def _validate_endpoint(
@@ -263,7 +263,7 @@ class LlmConfigService:
                 )
 
         # If caller explicitly uses custom openai base without key anywhere — warn soft:
-        # LiteLLM requires a key; allow env or workspace.
+        # OpenAI-compatible endpoints require a key; allow env or workspace.
         if gateway or prefix in {"openai", "litellm_proxy"}:
             resolved_key = api_key or self._env_api_key_for_model(model)
             resolved_base = api_base or self._env_api_base_for_model(model)

@@ -16,7 +16,7 @@ class ProviderSpec:
 
     id: str
     display_name: str
-    # LiteLLM model prefix (e.g. openai, litellm_proxy). None = meta/docs-only entry.
+    # Provider prefix used in stored model ids (e.g. openai, gemini).
     litellm_prefix: str | None
     env_key: str | None
     env_api_base_key: str | None = None
@@ -28,7 +28,7 @@ class ProviderSpec:
     notes: str = ""
 
 
-# Curated Murshid catalog (not every LiteLLM provider).
+# Curated Murshid catalog of chat and embedding providers.
 PROVIDER_CATALOG: dict[str, ProviderSpec] = {
     "openai": ProviderSpec(
         id="openai",
@@ -76,10 +76,10 @@ PROVIDER_CATALOG: dict[str, ProviderSpec] = {
         notes=(
             "Store and send the gateway model id as-is, for example "
             "ag/gemini-2.5-flash-lite, together with api_base. "
-            "Murshid adds the LiteLLM openai/ routing prefix only on the "
-            "internal call; 9router still receives ag/gemini-2.5-flash-lite. "
+            "Murshid calls the OpenAI SDK with that base_url, so 9router "
+            "receives ag/gemini-2.5-flash-lite. "
             "Embeddings on the same gateway: ag/gemini-embedding-001. "
-            "LiteLLM always wants an api_key; some servers accept a dummy value."
+            "The OpenAI SDK wants an api_key; some servers accept a dummy value."
         ),
     ),
     "litellm_proxy": ProviderSpec(
@@ -172,8 +172,8 @@ PROVIDER_CATALOG: dict[str, ProviderSpec] = {
 }
 
 
-# Prefixes that are valid in model strings (excludes meta catalog ids).
-LITELLM_PREFIXES: frozenset[str] = frozenset(
+# Prefixes that are valid in stored model ids (excludes meta catalog ids).
+PROVIDER_PREFIXES: frozenset[str] = frozenset(
     {
         spec.litellm_prefix
         for spec in PROVIDER_CATALOG.values()
@@ -223,7 +223,7 @@ def public_model_id(model: str) -> str:
     if "/" not in rest:
         return cleaned
     inner_prefix = rest.split("/", 1)[0].strip().lower()
-    if inner_prefix in LITELLM_PREFIXES:
+    if inner_prefix in PROVIDER_PREFIXES:
         return cleaned
     return rest
 
@@ -232,7 +232,7 @@ def catalog_provider_id(model: str, api_base: str | None = None) -> str:
     """Provider badge for a stored model id."""
     public = public_model_id(model)
     prefix = provider_id_from_model(public) if "/" in public else ""
-    if prefix in LITELLM_PREFIXES:
+    if prefix in PROVIDER_PREFIXES:
         spec = spec_for_model_prefix(prefix)
         return spec.id if spec else prefix
     return "openai_compatible"
@@ -244,24 +244,27 @@ def is_gateway_model_id(model: str) -> bool:
         return False
     if "/" not in public:
         return True
-    return provider_id_from_model(public) not in LITELLM_PREFIXES
+    return provider_id_from_model(public) not in PROVIDER_PREFIXES
 
 
-def normalize_litellm_model(model: str, api_base: str | None) -> str:
-    """Map a gateway model id onto a LiteLLM provider/model string.
+def openai_sdk_model_id(model: str) -> str:
+    """Return the model id that the OpenAI SDK should send on the wire.
 
-    LiteLLM treats the first path segment as the provider. Custom OpenAI-compatible
-    gateways often expose ids such as ``ag/gemini-2.5-flash-lite``. With an
-    api_base those ids are called as ``openai/<gateway-id>`` so LiteLLM
-    strips only the ``openai/`` prefix and forwards the original id.
-    Known LiteLLM prefixes are left unchanged.
+    Official OpenAI ids are stored as ``openai/gpt-4o-mini`` and must be sent
+    as ``gpt-4o-mini``. Gateway ids such as ``ag/gemini-2.5-flash-lite`` stay
+    unchanged so 9router receives the same name shown in the UI.
     """
     cleaned = public_model_id(model)
-    if not cleaned or not api_base:
+    if not cleaned:
         return cleaned
-    if "/" in cleaned and provider_id_from_model(cleaned) in LITELLM_PREFIXES:
+    if "/" not in cleaned:
         return cleaned
-    return f"openai/{cleaned}"
+    prefix, rest = cleaned.split("/", 1)
+    prefix = prefix.strip().lower()
+    rest = rest.strip()
+    if prefix in {"openai", "litellm_proxy", "ollama"} and rest:
+        return rest
+    return cleaned
 
 
 def list_provider_catalog() -> list[ProviderSpec]:
@@ -292,7 +295,7 @@ def list_model_catalog() -> list[ModelCatalogItem]:
 
 
 def spec_for_model_prefix(prefix: str) -> ProviderSpec | None:
-    """Resolve a LiteLLM prefix to a primary provider spec (not meta-only)."""
+    """Resolve a provider prefix to a primary provider spec (not meta-only)."""
     if prefix in PROVIDER_CATALOG and PROVIDER_CATALOG[prefix].litellm_prefix == prefix:
         return PROVIDER_CATALOG[prefix]
     for spec in PROVIDER_CATALOG.values():

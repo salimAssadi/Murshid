@@ -28,7 +28,7 @@ def create_app() -> FastAPI:
     application = FastAPI(
         title=settings.app_name,
         description=(
-            "Enterprise Knowledge Copilot — Phase 3 (Basic RAG Chat via LiteLLM)."
+            "Enterprise Knowledge Copilot — Phase 3 (Basic RAG Chat)."
         ),
         version="0.4.0",
     )

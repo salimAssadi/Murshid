@@ -41,10 +41,10 @@ class Settings(BaseSettings):
     chunk_size: int = 800
     chunk_overlap: int = 100
 
-    # Phase 3 — LiteLLM / RAG
-    # Model strings use provider prefix: openai/..., litellm_proxy/..., etc.
-    # OpenAI-compatible: openai/<model> + OPENAI_API_BASE (or workspace api_base)
-    # LiteLLM Proxy: litellm_proxy/<name> + LITELLM_PROXY_API_BASE/KEY
+    # Phase 3 — OpenAI SDK / LangChain / RAG
+    # Official OpenAI: openai/<model>
+    # OpenAI-compatible gateways such as 9router: api_base + gateway model id
+    # LiteLLM Proxy remains supported only as an OpenAI-compatible base_url
     openai_api_key: str | None = None
     openai_api_base: str | None = None
     anthropic_api_key: str | None = None

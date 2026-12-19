@@ -33,7 +33,7 @@ Enterprise Knowledge Copilot — منتج تعليمي + محفظة مهنية،
 - Migration: `0003_phase2`
 
 ### المرحلة 3
-- Embeddings عبر LiteLLM + تخزين `Vector(1536)` (pgvector)
+- Embeddings عبر OpenAI SDK + تخزين `Vector(1536)` (pgvector)
 - محادثات RAG مع citations معزولة بـ workspace
 - بوابة واحدة: `LLMClient` — و`LLM_MOCK_MODE` للاختبار دون مزوّد
 - Migration: `0004_phase3`
@@ -267,7 +267,7 @@ EMBEDDING_MODEL=openai/text-embedding-3-small
 | `.env` | مفاتيح + `*_API_BASE` + افتراضيات |
 | `workspace_llm_settings` | model / top_k / `api_base` / optional `api_key` |
 | `LlmConfigService` | يدمج DB ← env |
-| `LLMClient` | يمرّر `api_base` + `api_key` إلى LiteLLM |
+| `LLMClient` | يمرّر `base_url` + `api_key` إلى OpenAI SDK / LangChain |
 
 ```http
 GET  /llm/providers
@@ -287,7 +287,7 @@ OpenAI-compatible (vLLM / LocalAI / …) حسب [التوثيق](https://docs.li
 }
 ```
 
-احفظ وأرسل اسم النموذج كما تعرضه البوابة: `ag/gemini-2.5-flash-lite`. Murshid يضيف بادئة LiteLLM الداخلية `openai/` فقط أثناء الاستدعاء، ثم يحذفها LiteLLM قبل الطلب. 9router يستلم `model: ag/gemini-2.5-flash-lite`. التضمين على نفس البوابة: `ag/gemini-embedding-001` مع `EMBEDDING_DIMENSIONS=1536`.
+احفظ وأرسل اسم النموذج كما تعرضه البوابة: `ag/gemini-2.5-flash-lite`. Murshid يستدعي OpenAI SDK مع `base_url` الخاص بـ 9router، فيصل `model: ag/gemini-2.5-flash-lite` كما هو. التضمين على نفس البوابة: `ag/gemini-embedding-001` مع `EMBEDDING_DIMENSIONS=1536`. مسار السؤال يمر عبر LangGraph: retrieve ثم generate.
 
 LiteLLM Proxy حسب [التوثيق](https://docs.litellm.ai/docs/providers/litellm_proxy):
 
@@ -299,7 +299,7 @@ LiteLLM Proxy حسب [التوثيق](https://docs.litellm.ai/docs/providers/lit
 }
 ```
 
-تضمين Google عبر LiteLLM:
+تضمين Google عبر بوابة OpenAI-compatible:
 
 ```env
 GEMINI_API_KEY=your-google-ai-studio-key
@@ -375,5 +375,5 @@ pytest -q
 3. الأسرار في `.env` فقط (لا تُرفع إلى Git)  
 4. Routes رفيعة — المنطق في Services — SQL في Repositories  
 5. عزل بيانات الـ Workspace إلزامي في كل مسار RAG  
-6. استدعاءات الـ LLM عبر `LLMClient` (LiteLLM) فقط — لا SDK مزوّد في الـ routes  
+6. استدعاءات الـ LLM عبر `LLMClient` فقط — لا SDK مزوّد في الـ routes  
 
