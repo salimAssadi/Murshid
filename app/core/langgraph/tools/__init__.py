@@ -1,7 +1,8 @@
-"""LangGraph tools registry.
+"""LangGraph tools registry."""
 
-Phase 5 will register workspace-authorized tools here. The RAG graph does
-not bind tools yet.
-"""
+from app.core.langgraph.tools.registry import SENSITIVE_TOOLS, execute_tool, search_docs
+from app.core.langgraph.tools.specs import TOOL_NAMES, TOOL_SPECS
 
-tools: list = []
+tools = TOOL_NAMES
+
+__all__ = ["SENSITIVE_TOOLS", "TOOL_SPECS", "execute_tool", "search_docs", "tools"]

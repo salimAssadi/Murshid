@@ -1,5 +1,6 @@
 """ORM models (database tables)."""
 
+from app.models.agent import InternalTicket, ToolApproval, ToolAuditLog
 from app.models.conversation import Conversation, Message
 from app.models.document import Document, DocumentChunk
 from app.models.enums import DocumentStatus, WorkspaceRole
@@ -19,4 +20,7 @@ __all__ = [
     "Conversation",
     "Message",
     "WorkspaceLlmSettings",
+    "InternalTicket",
+    "ToolApproval",
+    "ToolAuditLog",
 ]

@@ -28,7 +28,7 @@ export default async function Page() {
   return (
     <PageContainer
       pageTitle='Copilot'
-      pageDescription={`Cited answers from documents in ${session.workspace?.name ?? 'the active workspace'}.`}
+      pageDescription={`Chat with Murshid in ${session.workspace?.name ?? 'the active workspace'}.`}
     >
       <HydrationBoundary state={dehydrate(queryClient)}>
         <Suspense fallback={<Skeleton className='h-[70vh]' />}>

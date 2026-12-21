@@ -21,3 +21,7 @@ class RagState(TypedDict, total=False):
     context: str
     completion: CompletionResult
     retrieval_query: str
+    rewritten_query: str
+    retrieval_trace: dict[str, Any]
+    refused: bool
+    decision: str

@@ -2,7 +2,7 @@
 
 Enterprise Knowledge Agent — منتج تعليمي + محفظة مهنية، يُبنى على مراحل.
 
-**المرحلة الحالية: 3 مكتملة + أساس Agent Runtime — التالية: 4 Knowledge Plane**  
+**المرحلة الحالية: 6 تقييم وتكلفة ومراقبة مكتملة — التالية: 7 منتج Demo**  
 **التطوير اليومي: محلي** (venv + uvicorn) · **وقت الإطلاق: Docker Compose**
 
 توثيق كل المراحل وشرح المنجز منها: [`PHASES.md`](./PHASES.md)
@@ -40,7 +40,35 @@ Enterprise Knowledge Agent — منتج تعليمي + محفظة مهنية، �
 - هيكل المجلدات: `api/v1` · `core/langgraph` · `core/prompts` · `services/llm`
 - Migration: `0004_phase3` ثم `0005_workspace_llm_settings`
 
-المتبقي للوكيل المؤسسي: المرحلة 4 لجودة الاسترجاع والرفض، ثم المرحلة 5 للذاكرة الطويلة والأدوات والموافقة. التفاصيل في [`PHASES.md`](./PHASES.md).
+### المرحلة 4
+- Knowledge Plane: إعادة صياغة الاستعلام، استرجاع dense + sparse (Postgres FTS)، دمج RRF، وإعادة ترتيب لفظية
+- رفض عقدي داخل الرسم عند ضعف الدليل، مع رسالة ثابتة دون توليد
+- أثر استرجاع محفوظ: الاستعلام، المرشحون، الدرجات، وقرار `generate` أو `refuse`
+- citations تحمل درجة الدمج، وربط صفحة PDF يتبع الصفحة المصدر
+- فهارس HNSW وGIN عبر Alembic `0006_phase4`
+- Copilot يعرض الرفض والمصادر المستخدمة وأثر الاسترجاع
+
+### المرحلة 5
+- وكيل محادثة واحد يستدعي الأدوات، بلا موجّه كلمات مفتاحية
+- Knowledge Plane أداة `search_docs` مع إعادة فحص عضوية Workspace داخل كل أداة
+- Store لحقائق المستخدم عبر المحادثات داخل نفس المساحة
+- حلقة وكيل محدودة بـ `AGENT_MAX_STEPS` مع سجل تدقيق لكل أداة
+- `interrupt` قبل `create_internal_ticket`، والموافقة/الرفض عبر API وواجهة Copilot
+- MCP `POST /mcp` يعرض `search_docs` بنفس العزل
+- بث SSE للمسار والخطوات والجواب: `POST .../messages/stream`
+- Migration: `0007_phase5`
+
+### المرحلة 6
+- تتبع التشغيل بـ `thread_id` وmetadata ثابتة، والتصدير إلى LangSmith فقط عند وجود مفتاح
+- مجموعة ذهبية من 30 حالة في `evals/golden.json`
+- أمر واحد: `python -m app.evals` يكتب `evals/last-report.json`
+- تكلفة الدور تجمع كل استدعاءات المحادثة، والتضمين وMCP خارج الميزانية
+- ميزانية يومية اختيارية بحدود UTC، والتجاوز يعيد 429 قبل حفظ السؤال
+- تقرير `GET /workspaces/{id}/usage` وصفحة `/dashboard/usage`
+- بوابة `.github/workflows/quality.yml` تشغّل pytest ثم أمر التقييم
+- Migration: `0008_phase6`
+
+الحدود المتبقية: التضمين وMCP خارج الميزانية، وحكم النموذج ليس في البوابة. التفاصيل في [`PHASES.md`](./PHASES.md). المرحلة التالية: منتج Demo جاهز.
 
 ---
 
@@ -130,6 +158,9 @@ docker compose down -v             # إيقاف + حذف volume (حذر!)
 - `0003_phase2` → documents + document_chunks  
 - `0004_phase3` → pgvector embeddings + conversations/messages  
 - `0005_workspace_llm_settings` → إعدادات النموذج لكل Workspace  
+- `0006_phase4` → FTS + HNSW + أثر الاسترجاع  
+- `0007_phase5` → تذاكر وموافقات وتدقيق أدوات وحقول مسار الرسالة  
+- `0008_phase6` → تكلفة الرسالة التقديرية والميزانية اليومية للمساحة  
 
 
 ### أوامر الميقريشن داخل Docker (الموصى به)
@@ -313,7 +344,7 @@ OpenAI-compatible (vLLM / LocalAI / …) حسب [التوثيق](https://docs.li
 }
 ```
 
-احفظ وأرسل اسم النموذج كما تعرضه البوابة: `ag/gemini-2.5-flash-lite`. Murshid يستدعي OpenAI SDK مع `base_url` الخاص بـ 9router، فيصل `model: ag/gemini-2.5-flash-lite` كما هو. التضمين على نفس البوابة: `ag/gemini-embedding-001` مع `EMBEDDING_DIMENSIONS=1536`. مسار السؤال يمر عبر LangGraph: retrieve ثم generate.
+احفظ وأرسل اسم النموذج كما تعرضه البوابة: `ag/gemini-2.5-flash-lite`. Murshid يستدعي OpenAI SDK مع `base_url` الخاص بـ 9router، فيصل `model: ag/gemini-2.5-flash-lite` كما هو. التضمين على نفس البوابة: `ag/gemini-embedding-001` مع `EMBEDDING_DIMENSIONS=1536`. مسار السؤال يمر عبر LangGraph: rewrite → retrieve → decide → generate أو refuse.
 
 LiteLLM Proxy حسب [التوثيق](https://docs.litellm.ai/docs/providers/litellm_proxy):
 
@@ -352,7 +383,7 @@ EMBEDDING_DIMENSIONS=1536
 - `proxy.ts` فحص متفائل لوجود كوكي الجلسة فقط
 - `lib/dal.ts` يتحقق من التوكن عبر `GET /auth/me`
 - JWT يبقى في كوكي `httpOnly` ولا يصل إلى JavaScript المتصفح
-- صفحات Murshid: `/auth/sign-in`, `/dashboard/workspaces`, `/dashboard/documents`, `/dashboard/copilot`, `/dashboard/settings/models`
+- صفحات Murshid: `/auth/sign-in`, `/dashboard/workspaces`, `/dashboard/documents`, `/dashboard/copilot`, `/dashboard/usage`, `/dashboard/settings/models`
 
 ```powershell
 # Terminal 1 — API
@@ -374,6 +405,7 @@ npm run dev
 ```powershell
 .\.venv\Scripts\activate
 pytest -q
+python -m app.evals
 ```
 
 ---
@@ -387,9 +419,9 @@ pytest -q
 | 1 | Auth + Workspaces + RBAC |
 | 2 | Document ingestion |
 | 3 | Basic RAG + أساس Agent Runtime (مكتملة ✅) |
-| 4 | Knowledge Plane: hybrid + rerank + refusal + traces |
+| 4 | Knowledge Plane: hybrid + rerank + refusal + traces (مكتملة ✅) |
 | 5 | وكيل مؤسسي: Store + أدوات + موافقة + MCP |
-| 6 | Evals + cost + observability |
+| 6 | Evals + cost + observability (مكتملة ✅) |
 | 7 | تلميع + منتج جاهز للعرض |
 
 ---

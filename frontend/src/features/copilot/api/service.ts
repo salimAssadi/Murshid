@@ -1,5 +1,5 @@
 import { apiClient } from '@/lib/api-client';
-import type { AskResponse, ChatMessage, Conversation } from '@/types/murshid';
+import type { ApprovalDecision, AskResponse, ChatMessage, Conversation } from '@/types/murshid';
 import type { AskPayload, CreateConversationPayload } from './types';
 
 export function listConversations(workspaceId: number) {
@@ -23,5 +23,16 @@ export function askQuestion(workspaceId: number, conversationId: number, payload
   return apiClient<AskResponse>(
     `/workspaces/${workspaceId}/conversations/${conversationId}/messages`,
     { method: 'POST', body: JSON.stringify(payload) }
+  );
+}
+
+export function decideApproval(
+  workspaceId: number,
+  approvalId: number,
+  decision: 'approve' | 'reject'
+) {
+  return apiClient<ApprovalDecision>(
+    `/workspaces/${workspaceId}/approvals/${approvalId}/${decision}`,
+    { method: 'POST' }
   );
 }

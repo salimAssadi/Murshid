@@ -139,14 +139,14 @@ class DocumentService:
         self.db.commit()
 
         try:
-            text, page_markers = self.extraction.extract(
+            text, pages = self.extraction.extract(
                 storage_path=document.storage_path,
                 filename=document.filename,
             )
             if not text.strip():
                 raise ValidationAppError("No extractable text found in document")
 
-            chunks = self.chunking.chunk_text(text, page_markers=page_markers)
+            chunks = self.chunking.chunk_pages(pages)
             if not chunks:
                 raise ValidationAppError("Chunking produced no content")
 

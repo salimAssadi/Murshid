@@ -1,0 +1,2 @@
+Murshid security policy.
+Workspace documents stay inside the workspace that uploaded them.

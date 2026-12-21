@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { backendJson } from '@/lib/server-api';
-import type { AskResponse, ChatMessage, Conversation } from '@/types/murshid';
+import type { ApprovalDecision, AskResponse, ChatMessage, Conversation } from '@/types/murshid';
 import type { AskPayload, CreateConversationPayload } from './types';
 
 export function listConversations(workspaceId: number) {
@@ -25,5 +25,16 @@ export function askQuestion(workspaceId: number, conversationId: number, payload
   return backendJson<AskResponse>(
     `/workspaces/${workspaceId}/conversations/${conversationId}/messages`,
     { method: 'POST', json: payload }
+  );
+}
+
+export function decideApproval(
+  workspaceId: number,
+  approvalId: number,
+  decision: 'approve' | 'reject'
+) {
+  return backendJson<ApprovalDecision>(
+    `/workspaces/${workspaceId}/approvals/${approvalId}/${decision}`,
+    { method: 'POST' }
   );
 }

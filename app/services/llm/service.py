@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
+import re
 import time
 from collections.abc import Sequence
 from typing import Any, TypedDict
@@ -21,6 +22,7 @@ from openai import OpenAI, OpenAIError
 
 from app.core.config import get_settings
 from app.core.exceptions import ValidationAppError
+from app.services.llm.mock_tools import mock_tool_decision
 from app.services.llm.registry import (
     LlmRuntimeConfig,
     is_gateway_model_id,
@@ -67,6 +69,24 @@ class LLMClient:
         self._embedding_model = openai_sdk_model_id(config.embedding_model)
         self._openai_client: OpenAI | None = None
         self._chat_clients: dict[float, ChatOpenAI] = {}
+        self._prompt_tokens = 0
+        self._completion_tokens = 0
+        self._total_tokens = 0
+        self._latency_ms = 0
+
+    def usage_snapshot(self) -> dict[str, int]:
+        return {
+            "prompt_tokens": self._prompt_tokens,
+            "completion_tokens": self._completion_tokens,
+            "total_tokens": self._total_tokens,
+            "latency_ms": self._latency_ms,
+        }
+
+    def _record_chat_usage(self, payload: dict[str, Any]) -> None:
+        self._prompt_tokens += int(payload.get("prompt_tokens") or 0)
+        self._completion_tokens += int(payload.get("completion_tokens") or 0)
+        self._total_tokens += int(payload.get("total_tokens") or 0)
+        self._latency_ms += int(payload.get("latency_ms") or 0)
 
     def embed_texts(self, texts: list[str]) -> list[list[float]]:
         if not texts:
@@ -111,14 +131,16 @@ class LLMClient:
         langchain_messages = self._to_langchain_messages(messages)
         if self.config.mock_mode:
             mock_messages = self._as_chat_messages(langchain_messages)
-            return {
+            payload = {
                 "content": self._mock_completion(mock_messages),
                 "model": "mock-llm",
                 "latency_ms": int((time.perf_counter() - started) * 1000),
-                "prompt_tokens": 0,
-                "completion_tokens": 0,
-                "total_tokens": 0,
+                "prompt_tokens": 11,
+                "completion_tokens": 7,
+                "total_tokens": 18,
             }
+            self._record_chat_usage(payload)
+            return payload
 
         self._require_openai_compatible(self.config.llm_model)
         self._require_credentials()
@@ -130,10 +152,64 @@ class LLMClient:
             logger.exception("Chat request failed")
             raise ValidationAppError("Chat request failed") from exc
 
-        return self._completion_payload(
+        payload = self._completion_payload(
             response,
             latency_ms=int((time.perf_counter() - started) * 1000),
         )
+        self._record_chat_usage(payload)
+        return payload
+
+    def complete_with_tools(
+        self,
+        *,
+        messages: Sequence[ChatMessage | BaseMessage],
+        tools: list[dict[str, Any]],
+        temperature: float = 0.1,
+    ) -> dict[str, Any]:
+        """Return either one tool call or a final answer."""
+        started = time.perf_counter()
+        langchain_messages = self._to_langchain_messages(messages)
+        if self.config.mock_mode:
+            decision = mock_tool_decision(langchain_messages)
+            decision.update(
+                {
+                    "model": "mock-llm",
+                    "latency_ms": int((time.perf_counter() - started) * 1000),
+                    "prompt_tokens": 11,
+                    "completion_tokens": 7,
+                    "total_tokens": 18,
+                }
+            )
+            self._record_chat_usage(decision)
+            return decision
+
+        self._require_openai_compatible(self.config.llm_model)
+        self._require_credentials()
+        try:
+            response = self._get_chat_client(temperature).bind_tools(tools).invoke(
+                langchain_messages
+            )
+        except Exception as exc:
+            logger.exception("Tool-calling chat request failed")
+            raise ValidationAppError("Chat request failed") from exc
+
+        payload = self._completion_payload(
+            response,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+        )
+        self._record_chat_usage(payload)
+        tool_calls = getattr(response, "tool_calls", None) or []
+        if tool_calls:
+            first = tool_calls[0]
+            arguments = first.get("args") if isinstance(first, dict) else {}
+            return {
+                "type": "tool",
+                "name": str(first.get("name") or ""),
+                "arguments": arguments if isinstance(arguments, dict) else {},
+                "call_id": str(first.get("id") or ""),
+                **payload,
+            }
+        return {"type": "answer", **payload}
 
     def _get_openai_client(self) -> OpenAI:
         if self._openai_client is None:
@@ -214,6 +290,8 @@ class LLMClient:
                     role = "system"
                 elif message.type == "ai":
                     role = "assistant"
+                elif message.type == "tool":
+                    role = "tool"
                 else:
                     role = "user"
                 converted.append({"role": role, "content": str(message.content)})
@@ -277,16 +355,20 @@ class LLMClient:
         }
 
     def _mock_embedding(self, text: str) -> list[float]:
+        """Hashed bag-of-tokens so overlapping wording stays cosine-close."""
         dimensions = self.config.embedding_dimensions
-        digest = hashlib.sha256(text.encode("utf-8")).digest()
-        values: list[float] = []
-        seed = digest
-        while len(values) < dimensions:
-            for byte in seed:
-                values.append((byte / 255.0) * 2 - 1)
-                if len(values) >= dimensions:
-                    break
-            seed = hashlib.sha256(seed).digest()
+        values = [0.0] * dimensions
+        tokens = re.findall(r"[a-z0-9\u0600-\u06ff]+", text.lower())
+        if not tokens:
+            tokens = ["empty"]
+        grams = tokens + [
+            f"{left}_{right}" for left, right in zip(tokens, tokens[1:], strict=False)
+        ]
+        for gram in grams:
+            digest = hashlib.sha256(gram.encode("utf-8")).digest()
+            index = int.from_bytes(digest[:4], "little") % dimensions
+            sign = 1.0 if digest[4] % 2 == 0 else -1.0
+            values[index] += sign
         norm = math.sqrt(sum(value * value for value in values)) or 1.0
         return [value / norm for value in values]
 
@@ -301,8 +383,15 @@ class LLMClient:
             question = question.split("\n", 1)[0].strip()
         combined = "\n".join(message.get("content", "") for message in messages)
         if "[1]" in combined and "No sources found." not in combined:
+            source_block = ""
+            if "Sources:" in combined:
+                source_block = combined.split("Sources:", 1)[1]
+                source_block = source_block.split("Question:", 1)[0].strip()
+            elif "[1]" in combined:
+                source_block = combined.split("[1]", 1)[1].strip()
+            snippet = source_block[:400] if source_block else "the retrieved sources"
             return (
-                "Based on the provided sources, here is a concise answer. [1]\n\n"
+                f"Based on the provided sources: {snippet} [1]\n\n"
                 f"(mock response for: {question[:120]})"
             )
         return "I don't have enough information in the current documents to answer that."

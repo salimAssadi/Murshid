@@ -9,11 +9,13 @@ from app.core.exceptions import ValidationAppError
 class ExtractionService:
     SUPPORTED_EXTENSIONS = {".txt", ".md", ".pdf"}
 
-    def extract(self, *, storage_path: str, filename: str) -> tuple[str, list[int | None]]:
+    def extract(
+        self, *, storage_path: str, filename: str
+    ) -> tuple[str, list[tuple[int | None, str]]]:
         """
         Returns:
             text: full extracted text
-            page_map: optional page number per character-block marker (best-effort for PDF)
+            pages: (page_number, page_text) pairs. TXT/MD use a single unpaged block.
         """
         extension = Path(filename).suffix.lower()
         if extension not in self.SUPPORTED_EXTENSIONS:
@@ -24,11 +26,11 @@ class ExtractionService:
         raw = Path(storage_path).read_bytes()
         if extension in {".txt", ".md"}:
             text = raw.decode("utf-8", errors="ignore").strip()
-            return text, []
+            return text, [(None, text)] if text else []
 
         return self._extract_pdf(raw)
 
-    def _extract_pdf(self, raw: bytes) -> tuple[str, list[int | None]]:
+    def _extract_pdf(self, raw: bytes) -> tuple[str, list[tuple[int | None, str]]]:
         try:
             from pypdf import PdfReader
         except ImportError as exc:
@@ -37,13 +39,11 @@ class ExtractionService:
             ) from exc
 
         reader = PdfReader(BytesIO(raw))
-        pages: list[str] = []
-        page_markers: list[int | None] = []
+        pages: list[tuple[int | None, str]] = []
         for index, page in enumerate(reader.pages, start=1):
             page_text = (page.extract_text() or "").strip()
             if not page_text:
                 continue
-            pages.append(page_text)
-            page_markers.append(index)
-        text = "\n\n".join(pages).strip()
-        return text, page_markers
+            pages.append((index, page_text))
+        text = "\n\n".join(page_text for _, page_text in pages).strip()
+        return text, pages

@@ -59,31 +59,13 @@ export const navGroups: NavGroup[] = [
         icon: 'sparkles',
         isActive: false,
         items: []
-      }
-    ]
-  },
-  {
-    label: '',
-    items: [
+      },
       {
-        title: 'Account',
-        url: '#',
-        icon: 'account',
-        isActive: true,
-        items: [
-          {
-            title: 'Settings',
-            url: '/dashboard/settings',
-            icon: 'settings',
-            shortcut: ['s', 's']
-          },
-          {
-            title: 'Login',
-            shortcut: ['l', 'l'],
-            url: '/',
-            icon: 'login'
-          }
-        ]
+        title: 'Usage',
+        url: '/dashboard/usage',
+        icon: 'billing',
+        isActive: false,
+        items: []
       }
     ]
   }

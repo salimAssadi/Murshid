@@ -53,26 +53,47 @@ class ConversationRepository:
         role: str,
         content: str,
         citations: list[dict] | None = None,
+        refused: bool = False,
+        retrieval_trace: dict | None = None,
+        route: str | None = None,
+        tool_trace: list[dict] | None = None,
+        pending_approval: dict | None = None,
+        step_limit_reached: bool = False,
         model: str | None = None,
         prompt_tokens: int | None = None,
         completion_tokens: int | None = None,
         total_tokens: int | None = None,
         latency_ms: int | None = None,
+        estimated_cost_usd: float | None = None,
     ) -> Message:
         message = Message(
             conversation_id=conversation_id,
             role=role,
             content=content,
             citations=citations,
+            refused=refused,
+            retrieval_trace=retrieval_trace,
+            route=route,
+            tool_trace=tool_trace,
+            pending_approval=pending_approval,
+            step_limit_reached=step_limit_reached,
             model=model,
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             total_tokens=total_tokens,
             latency_ms=latency_ms,
+            estimated_cost_usd=estimated_cost_usd,
         )
         self.db.add(message)
         self.db.flush()
         return message
+
+    def get_message(self, conversation_id: int, message_id: int) -> Message | None:
+        stmt = select(Message).where(
+            Message.conversation_id == conversation_id,
+            Message.id == message_id,
+        )
+        return self.db.scalar(stmt)
 
     def list_messages(self, conversation_id: int) -> list[Message]:
         stmt = (

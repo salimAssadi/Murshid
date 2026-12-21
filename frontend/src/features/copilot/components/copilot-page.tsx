@@ -17,9 +17,10 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import type { ChatMessage, Citation } from '@/types/murshid';
+import type { ChatMessage, Citation, PendingApproval } from '@/types/murshid';
 import { copilotQueries } from '../api/queries';
-import { askQuestion, createConversation } from '../api/service';
+import { askQuestion, createConversation, decideApproval } from '../api/service';
+import { AssistantAnswer } from './assistant-answer';
 
 function asCitations(message: ChatMessage): Citation[] {
   if (!Array.isArray(message.citations)) return [];
@@ -40,10 +41,20 @@ function asCitations(message: ChatMessage): Citation[] {
         document_id: citation.document_id,
         filename: citation.filename,
         page_number: citation.page_number ?? null,
-        snippet: citation.snippet
+        snippet: citation.snippet,
+        score: citation.score ?? null,
+        dense_score: citation.dense_score ?? null,
+        sparse_score: citation.sparse_score ?? null
       }
     ];
   });
+}
+
+function asPendingApproval(message: ChatMessage): PendingApproval | null {
+  const raw = message.pending_approval;
+  if (!raw || typeof raw !== 'object') return null;
+  if (typeof raw.id !== 'number' || typeof raw.tool_name !== 'string') return null;
+  return raw;
 }
 
 export function CopilotPage({ workspaceId }: { workspaceId: number }) {
@@ -99,6 +110,27 @@ export function CopilotPage({ workspaceId }: { workspaceId: number }) {
     }
   });
 
+  const approvalMutation = useMutation({
+    mutationFn: ({
+      approvalId,
+      decision
+    }: {
+      approvalId: number;
+      decision: 'approve' | 'reject';
+    }) => decideApproval(workspaceId, approvalId, decision),
+    onSuccess: async (result) => {
+      toast.success(result.status === 'approved' ? 'Action approved' : 'Action rejected');
+      if (selectedId) {
+        await queryClient.invalidateQueries({
+          queryKey: copilotQueries.messages(workspaceId, selectedId).queryKey
+        });
+      }
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : 'Unable to record the decision');
+    }
+  });
+
   const messages = messagesQuery.data ?? [];
   const selected = useMemo(
     () => conversations.find((item) => item.id === selectedId) ?? null,
@@ -124,7 +156,7 @@ export function CopilotPage({ workspaceId }: { workspaceId: number }) {
           <div className='flex flex-col gap-1 p-2'>
             {conversations.length === 0 ? (
               <p className='text-muted-foreground px-2 py-6 text-sm'>
-                Start a cited question to create the first conversation.
+                Ask Murshid a question to start the first conversation.
               </p>
             ) : (
               conversations.map((conversation) => (
@@ -151,7 +183,8 @@ export function CopilotPage({ workspaceId }: { workspaceId: number }) {
         <div className='border-b px-4 py-3'>
           <p className='font-medium'>{selected?.title ?? 'Copilot'}</p>
           <p className='text-muted-foreground text-sm'>
-            Answers stay tied to workspace documents through citations.
+            Chat with Murshid about this workspace. Document answers include sources you can inspect.
+            Sensitive actions wait for your approval.
           </p>
         </div>
 
@@ -163,17 +196,19 @@ export function CopilotPage({ workspaceId }: { workspaceId: number }) {
                   <EmptyMedia variant='icon'>
                     <Icons.sparkles />
                   </EmptyMedia>
-                  <EmptyTitle>Ask the knowledge base</EmptyTitle>
+                  <EmptyTitle>Talk to Murshid</EmptyTitle>
                   <EmptyDescription>
-                    Upload ready documents first, then ask a question. Citations appear under each
-                    answer.
+                    Ask a question about this workspace, its documents, or a task that needs your
+                    approval.
                   </EmptyDescription>
                 </EmptyHeader>
               </Empty>
             ) : (
               messages.map((message) => {
                 const citations = asCitations(message);
+                const pending = asPendingApproval(message);
                 const mine = message.role === 'user';
+                const refused = Boolean(message.refused);
                 return (
                   <article
                     key={message.id}
@@ -182,31 +217,62 @@ export function CopilotPage({ workspaceId }: { workspaceId: number }) {
                       mine ? 'bg-primary text-primary-foreground ml-auto' : 'bg-muted'
                     )}
                   >
-                    <p className='whitespace-pre-wrap'>{message.content}</p>
-                    {!mine && citations.length > 0 && (
-                      <div className='mt-3 flex flex-col gap-2'>
-                        {citations.map((citation) => (
-                          <div
-                            key={`${citation.chunk_id}-${citation.document_id}`}
-                            className='bg-background/70 rounded-lg border p-2'
-                          >
-                            <div className='mb-1 flex flex-wrap items-center gap-2'>
-                              <Badge variant='outline'>{citation.filename}</Badge>
-                              {citation.page_number != null && (
-                                <span className='text-muted-foreground text-xs'>
-                                  Page {citation.page_number}
-                                </span>
-                              )}
-                            </div>
-                            <p className='text-muted-foreground text-xs'>{citation.snippet}</p>
-                          </div>
-                        ))}
+                    {!mine && (refused || message.step_limit_reached || pending) ? (
+                      <div className='mb-2 flex flex-wrap gap-2'>
+                        {refused ? (
+                          <Badge variant='outline'>Refused — insufficient evidence</Badge>
+                        ) : null}
+                        {message.step_limit_reached ? (
+                          <Badge variant='outline'>Step limit reached</Badge>
+                        ) : null}
+                        {pending ? <Badge variant='outline'>Waiting for approval</Badge> : null}
                       </div>
+                    ) : null}
+                    {mine ? (
+                      <p dir='auto' className='whitespace-pre-wrap'>
+                        {message.content}
+                      </p>
+                    ) : (
+                      <AssistantAnswer content={message.content} citations={citations} />
                     )}
+                    {!mine && pending && pending.status === 'pending' ? (
+                      <div className='mt-3 flex flex-wrap gap-2'>
+                        <Button
+                          size='sm'
+                          onClick={() =>
+                            approvalMutation.mutate({
+                              approvalId: pending.id,
+                              decision: 'approve'
+                            })
+                          }
+                          disabled={approvalMutation.isPending}
+                        >
+                          Approve {pending.tool_name}
+                        </Button>
+                        <Button
+                          size='sm'
+                          variant='outline'
+                          onClick={() =>
+                            approvalMutation.mutate({
+                              approvalId: pending.id,
+                              decision: 'reject'
+                            })
+                          }
+                          disabled={approvalMutation.isPending}
+                        >
+                          Reject
+                        </Button>
+                      </div>
+                    ) : null}
                   </article>
                 );
               })
             )}
+            {askMutation.isPending ? (
+              <article className='bg-muted max-w-3xl rounded-xl px-4 py-3 text-sm'>
+                <p className='text-muted-foreground'>يعمل مرشد على ردك…</p>
+              </article>
+            ) : null}
           </div>
         </ScrollArea>
 
@@ -222,7 +288,7 @@ export function CopilotPage({ workspaceId }: { workspaceId: number }) {
           <Textarea
             value={question}
             onChange={(event) => setQuestion(event.target.value)}
-            placeholder='Ask a question about the workspace documents'
+            placeholder='Ask Murshid about this workspace'
             rows={3}
           />
           <div className='flex justify-end'>

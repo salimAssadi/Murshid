@@ -64,6 +64,44 @@ export type Citation = {
   filename: string;
   page_number: number | null;
   snippet: string;
+  score?: number | null;
+  dense_score?: number | null;
+  sparse_score?: number | null;
+};
+
+export type RetrievalCandidate = {
+  chunk_id: number;
+  document_id: number;
+  filename: string;
+  page_number: number | null;
+  snippet: string;
+  dense_score: number | null;
+  sparse_score: number | null;
+  rrf_score: number;
+  rerank_score: number;
+  lexical_overlap: number;
+};
+
+export type RetrievalTrace = {
+  original_query: string;
+  rewritten_query: string;
+  decision: string;
+  candidates: RetrievalCandidate[];
+};
+
+export type ToolTraceItem = {
+  name: string;
+  arguments?: Record<string, unknown> | null;
+  workspace_id?: number | null;
+  ok?: boolean | null;
+  content?: string | null;
+};
+
+export type PendingApproval = {
+  id: number;
+  tool_name: string;
+  status: string;
+  payload?: Record<string, unknown> | null;
 };
 
 export type ChatMessage = {
@@ -72,6 +110,12 @@ export type ChatMessage = {
   role: string;
   content: string;
   citations: Citation[] | Record<string, unknown>[] | null;
+  refused?: boolean;
+  retrieval_trace?: RetrievalTrace | Record<string, unknown> | null;
+  route?: string | null;
+  tool_trace?: ToolTraceItem[] | null;
+  pending_approval?: PendingApproval | null;
+  step_limit_reached?: boolean;
   model: string | null;
   prompt_tokens: number | null;
   completion_tokens: number | null;
@@ -84,6 +128,18 @@ export type AskResponse = {
   conversation_id: number;
   message: ChatMessage;
   citations: Citation[];
+  refused: boolean;
+  retrieval: RetrievalTrace | null;
+  route?: string | null;
+  tool_trace?: ToolTraceItem[];
+  pending_approval?: PendingApproval | null;
+  step_limit_reached?: boolean;
+};
+
+export type ApprovalDecision = {
+  id: number;
+  status: string;
+  tool_name: string;
 };
 
 export type WorkspaceLlmSettings = {

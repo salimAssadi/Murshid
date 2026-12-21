@@ -17,6 +17,7 @@ from app.api.v1.api import api_router
 from app.core.config import get_settings
 from app.core.exceptions import (
     AppError,
+    BudgetExceededError,
     ConflictError,
     ForbiddenError,
     NotFoundError,
@@ -24,12 +25,17 @@ from app.core.exceptions import (
     ValidationAppError,
 )
 from app.core.langgraph.checkpoint import close_checkpointer, setup_checkpointer
+from app.core.langgraph.store import close_store, setup_store
+from app.core.tracing import configure_tracing
 
 
 @asynccontextmanager
 async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
+    configure_tracing()
     setup_checkpointer()
+    setup_store()
     yield
+    close_store()
     close_checkpointer()
 
 
@@ -39,9 +45,9 @@ def create_app() -> FastAPI:
     application = FastAPI(
         title=settings.app_name,
         description=(
-            "Enterprise Knowledge Agent — Phase 3 complete, Agent Runtime foundation."
+            "Enterprise Knowledge Agent — Phase 5: orchestrator, tools, Store, HITL, MCP."
         ),
-        version="0.4.0",
+        version="0.5.0",
         lifespan=lifespan,
     )
 
@@ -53,6 +59,7 @@ def create_app() -> FastAPI:
             NotFoundError: 404,
             ConflictError: 409,
             ValidationAppError: 400,
+            BudgetExceededError: 429,
         }
         status_code = status_map.get(type(exc), 400)
         return JSONResponse(

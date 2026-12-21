@@ -56,8 +56,10 @@ def test_rag_ask_with_citations_and_isolation() -> None:
     body = asked.json()
     assert body["message"]["role"] == "assistant"
     assert body["message"]["content"]
+    assert body["route"] == "agent"
     assert isinstance(body["citations"], list)
     assert len(body["citations"]) >= 1
+    assert "search_docs" in [item["name"] for item in body["tool_trace"]]
 
     denied = client.post(
         f"/workspaces/{workspace_id}/conversations/{conversation_id}/messages",

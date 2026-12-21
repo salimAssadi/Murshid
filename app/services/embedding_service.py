@@ -24,5 +24,6 @@ class EmbeddingService:
         vectors = llm.embed_texts(texts)
         pairs = [(row.id, vector) for row, vector in zip(rows, vectors, strict=True)]
         self.chunks.update_embeddings(pairs)
+        self.chunks.refresh_search_vectors(document_id)
         self.db.flush()
         return len(pairs)
